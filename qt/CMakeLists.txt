@@ -57,7 +57,10 @@ qt_add_executable(fitlink
 set(FITLINK_QML_FILES
     qml/Main.qml
     qml/components/DeviceScanDialog.qml
+    qml/components/FitButton.qml
+    qml/components/FitComboBox.qml
     qml/components/FitIcon.qml
+    qml/components/FitSwitch.qml
     qml/views/OverviewView.qml
     qml/views/ActivityView.qml
     qml/views/TimeSyncView.qml

@@ -25,9 +25,9 @@ ColumnLayout {
         Layout.fillWidth: true
         background: Rectangle { color: "#FFFFFF" }
 
-        TabButton { text: qsTr("Manual Composer") }
-        TabButton { text: qsTr("Scheduled Alerts") }
-        TabButton { text: qsTr("OS Mirroring") }
+        TabButton { text: qsTr("Manual Composer"); font.pixelSize: 13 }
+        TabButton { text: qsTr("Scheduled Alerts"); font.pixelSize: 13 }
+        TabButton { text: qsTr("OS Mirroring"); font.pixelSize: 13 }
     }
 
     Rectangle { Layout.fillWidth: true; height: 1; color: "#E2E8F0" }
@@ -108,7 +108,7 @@ ColumnLayout {
                             }
                         }
 
-                        ComboBox {
+                        FitComboBox {
                             id: iconSelector
                             Layout.fillWidth: true
                             textRole: "label"
@@ -119,18 +119,21 @@ ColumnLayout {
                         TextField {
                             id: titleInput
                             Layout.fillWidth: true
+                            implicitHeight: 42
+                            font.pixelSize: 13
                             placeholderText: qsTr("Sender or Title")
                         }
 
                         TextArea {
                             id: bodyInput
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 88
+                            Layout.preferredHeight: 84
+                            font.pixelSize: 13
                             placeholderText: qsTr("Message body...")
                             wrapMode: TextArea.Wrap
                         }
 
-                        ComboBox {
+                        FitComboBox {
                             id: formatSelector
                             Layout.fillWidth: true
                             model: appController.notificationFormatLabels
@@ -142,15 +145,18 @@ ColumnLayout {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 10
+                            spacing: 12
                             ColumnLayout {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 spacing: 1
                                 Label {
                                     text: qsTr("Write Without Response (0xFEE2)")
                                     font.pixelSize: 13
                                     font.weight: Font.Medium
                                     color: "#0F172A"
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
                                 }
                                 Label {
                                     text: qsTr("Recommended for 0xFEE2 (0x41 notifications use Write Without Response)")
@@ -160,7 +166,8 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                 }
                             }
-                            Switch {
+                            FitSwitch {
+                                Layout.alignment: Qt.AlignVCenter
                                 checked: appController.preferWriteNoResponse
                                 onToggled: appController.preferWriteNoResponse = checked
                             }
@@ -561,19 +568,22 @@ ColumnLayout {
 
                         Label { text: qsTr("Add Scheduled Alert"); font.pixelSize: 16; font.weight: Font.Bold; color: "#0F172A" }
 
-                        TextField { id: schedTitle; Layout.fillWidth: true; placeholderText: qsTr("Reminder title (e.g. Stretch Break)") }
-                        TextField { id: schedBody; Layout.fillWidth: true; placeholderText: qsTr("Reminder message") }
+                        TextField { id: schedTitle; Layout.fillWidth: true; implicitHeight: 42; font.pixelSize: 13; placeholderText: qsTr("Reminder title (e.g. Stretch Break)") }
+                        TextField { id: schedBody; Layout.fillWidth: true; implicitHeight: 42; font.pixelSize: 13; placeholderText: qsTr("Reminder message") }
 
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 12
-                            ComboBox {
+                            FitComboBox {
                                 id: schedMode
+                                Layout.preferredWidth: 120
                                 model: ["once", "interval"]
                             }
                             TextField {
                                 id: schedTime
                                 visible: schedMode.currentText === "once"
+                                implicitHeight: 40
+                                font.pixelSize: 13
                                 placeholderText: "HH:mm"
                                 text: "09:00"
                                 Layout.fillWidth: true
@@ -581,6 +591,8 @@ ColumnLayout {
                             SpinBox {
                                 id: schedInterval
                                 visible: schedMode.currentText === "interval"
+                                implicitHeight: 40
+                                font.pixelSize: 13
                                 from: 1
                                 to: 720
                                 value: 45
@@ -668,7 +680,8 @@ ColumnLayout {
                                     }
                                 }
 
-                                Switch {
+                                FitSwitch {
+                                    Layout.alignment: Qt.AlignVCenter
                                     checked: modelData.enabled
                                     onToggled: appController.toggleScheduledAlert(modelData.id, checked)
                                 }
@@ -752,13 +765,16 @@ ColumnLayout {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 12
                             ColumnLayout {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 spacing: 2
-                                Label { text: qsTr("Mirror System Notifications"); font.pixelSize: 16; font.weight: Font.Bold; color: "#0F172A" }
-                                Label { text: appController.osBridgePlatform; font.pixelSize: 12; color: "#64748B" }
+                                Label { text: qsTr("Mirror System Notifications"); font.pixelSize: 15; font.weight: Font.Bold; color: "#0F172A"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                Label { text: appController.osBridgePlatform; font.pixelSize: 12; color: "#64748B"; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             }
-                            Switch {
+                            FitSwitch {
+                                Layout.alignment: Qt.AlignVCenter
                                 checked: appController.osMirroringEnabled
                                 enabled: appController.osBridgeAvailable
                                 onToggled: appController.osMirroringEnabled = checked
@@ -842,11 +858,12 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 Label {
                                     text: modelData.displayName
-                                    font.pixelSize: 14
+                                    font.pixelSize: 13
                                     color: "#0F172A"
                                     Layout.fillWidth: true
                                 }
-                                Switch {
+                                FitSwitch {
+                                    Layout.alignment: Qt.AlignVCenter
                                     checked: modelData.enabled
                                     onToggled: appController.toggleAppFilter(modelData.appId, checked)
                                 }

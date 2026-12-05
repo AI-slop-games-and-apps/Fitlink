@@ -9,11 +9,11 @@ ScrollView {
     clip: true
 
     ColumnLayout {
-        width: Math.min(root.availableWidth - 48, 900)
+        width: root.availableWidth < 540 ? root.availableWidth - 24 : Math.min(root.availableWidth - 48, 900)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: 24
-        spacing: 20
+        anchors.topMargin: 20
+        spacing: 18
 
         // Device Information (GATT 0x180A + 0x180F + 0xFEEA 0x5A)
         Rectangle {
@@ -52,10 +52,12 @@ ScrollView {
                         }
                     }
 
-                    Button {
-                        text: qsTr("Refresh Info")
+                    FitButton {
+                        text: qsTr("Refresh")
+                        iconName: "refresh"
+                        variant: "secondary"
                         enabled: appController.isConnected
-                        flat: false
+                        Layout.alignment: Qt.AlignTop
                         onClicked: appController.refreshDeviceInfo()
                     }
                 }
@@ -228,10 +230,23 @@ ScrollView {
 
                 Label { text: qsTr("FEEA Protocol & BLE Framing"); font.pixelSize: 16; font.weight: Font.DemiBold; color: "#0F172A" }
 
-                RowLayout {
+                GridLayout {
                     Layout.fillWidth: true
-                    Label { text: qsTr("Protocol Mode"); Layout.fillWidth: true; color: "#0F172A" }
-                    ComboBox {
+                    columns: root.availableWidth < 540 ? 1 : 2
+                    columnSpacing: 16
+                    rowSpacing: 8
+
+                    Label {
+                        text: qsTr("Protocol Mode")
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
+                        color: "#0F172A"
+                        Layout.fillWidth: true
+                    }
+
+                    FitComboBox {
+                        Layout.fillWidth: root.availableWidth < 540
+                        Layout.preferredWidth: root.availableWidth < 540 ? -1 : 240
                         model: [qsTr("Auto-detect (Recommended)"), qsTr("FEEA V2 (0xFEEA)"), qsTr("FEEA V1 (0xFEEA 0x10)")]
                         currentIndex: appController.protocolPreference
                         onActivated: appController.protocolPreference = currentIndex
@@ -253,9 +268,11 @@ ScrollView {
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: 2
                         Label {
                             text: qsTr("Advanced BLE Settings")
+                            font.pixelSize: 13
                             font.weight: Font.Medium
                             color: "#0F172A"
                         }
@@ -266,9 +283,9 @@ ScrollView {
                         }
                     }
 
-                    Button {
+                    FitButton {
                         text: advancedHeader.expanded ? qsTr("Hide") : qsTr("Configure")
-                        flat: true
+                        variant: "subtle"
                         onClicked: advancedHeader.expanded = !advancedHeader.expanded
                     }
                 }
@@ -312,9 +329,9 @@ ScrollView {
                         }
                     }
 
-                    Button {
+                    FitButton {
                         text: qsTr("Reset to Defaults")
-                        flat: true
+                        variant: "subtle"
                         enabled: appController.mtuSize !== 20 || appController.writeDelayMs !== 50
                         onClicked: {
                             appController.mtuSize = 20

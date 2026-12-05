@@ -62,9 +62,10 @@ ScrollView {
 
                 RowLayout {
                     spacing: 12
-                    Button {
-                        text: qsTr("Sync Time Now")
-                        highlighted: true
+                    FitButton {
+                        text: qsTr("Sync Time")
+                        iconName: "time"
+                        variant: "primary"
                         enabled: appController.isConnected
                         onClicked: appController.syncTimeNow()
                     }
@@ -103,6 +104,7 @@ ScrollView {
                         spacing: 2
                         Label {
                             text: qsTr("24-Hour Time Format")
+                            font.pixelSize: 13
                             font.weight: Font.Medium
                             color: "#0F172A"
                             wrapMode: Text.WordWrap
@@ -116,7 +118,7 @@ ScrollView {
                             Layout.fillWidth: true
                         }
                     }
-                    Switch {
+                    FitSwitch {
                         Layout.alignment: Qt.AlignVCenter
                         checked: appController.use24Hour
                         onToggled: appController.use24Hour = checked
@@ -134,6 +136,7 @@ ScrollView {
                         spacing: 2
                         Label {
                             text: qsTr("Auto-Sync on Connect")
+                            font.pixelSize: 13
                             font.weight: Font.Medium
                             color: "#0F172A"
                             wrapMode: Text.WordWrap
@@ -147,7 +150,7 @@ ScrollView {
                             Layout.fillWidth: true
                         }
                     }
-                    Switch {
+                    FitSwitch {
                         Layout.alignment: Qt.AlignVCenter
                         checked: appController.autoSyncOnConnect
                         onToggled: appController.autoSyncOnConnect = checked
@@ -187,6 +190,8 @@ ScrollView {
                     TextField {
                         id: customIsoField
                         Layout.fillWidth: true
+                        implicitHeight: 42
+                        font.pixelSize: 13
                         placeholderText: qsTr("YYYY-MM-DDTHH:MM:SS")
                         text: Qt.formatDateTime(new Date(), "yyyy-MM-ddTHH:mm:ss")
                     }
@@ -194,6 +199,8 @@ ScrollView {
                     SpinBox {
                         id: utcOffsetHours
                         Layout.fillWidth: true
+                        implicitHeight: 42
+                        font.pixelSize: 13
                         from: -12
                         to: 14
                         value: Math.round(-new Date().getTimezoneOffset() / 60)
@@ -203,8 +210,9 @@ ScrollView {
                     }
                 }
 
-                Button {
+                FitButton {
                     text: qsTr("Push Custom Time")
+                    variant: "secondary"
                     enabled: appController.isConnected
                     onClicked: appController.syncCustomTime(customIsoField.text, utcOffsetHours.value * 60)
                 }

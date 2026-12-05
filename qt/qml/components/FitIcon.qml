@@ -252,6 +252,12 @@ Canvas {
             ctx.moveTo(13.8, 10.5)
             ctx.lineTo(13.8, 16.5)
             ctx.stroke()
+        } else if (name === "chevronDown") {
+            ctx.beginPath()
+            ctx.moveTo(6.5, 9.5)
+            ctx.lineTo(12, 15)
+            ctx.lineTo(17.5, 9.5)
+            ctx.stroke()
         }
 
         ctx.restore()

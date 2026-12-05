@@ -160,6 +160,11 @@ private:
     void cleanupConnection();
     void attachServiceSignals(QLowEnergyService *service);
     void advanceServiceDiscovery(QLowEnergyService *completedService);
+    void handleServiceDetailsReady(QLowEnergyService *service);
+    bool populateFeeaCharacteristics(bool enqueueSetupOps);
+    bool ensureFeeaCharacteristics();
+    void retryFeeaDiscovery();
+    void enqueueDeviceInfoQueries();
 
     void enqueueReadChar(QLowEnergyService *service, const QLowEnergyCharacteristic &characteristic, const QString &label);
     void enqueueSubscribeToNotify(QLowEnergyService *service, const QLowEnergyCharacteristic &characteristic, const QString &label);
@@ -213,6 +218,9 @@ private:
     QPointer<QLowEnergyService> m_discoveringService;
     QTimer m_serviceDiscoveryTimer;
     bool m_initializingGatt = false;
+    bool m_feeaConfigured = false;
+    bool m_feeaDetailsRetried = false;
+    bool m_deviceInfoQueried = false;
 
     // Unified serialized GATT operation queue (reads, CCCD writes, and command writes)
     QQueue<GattOp> m_gattOpQueue;

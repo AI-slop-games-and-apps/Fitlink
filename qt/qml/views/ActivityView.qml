@@ -705,10 +705,12 @@ ScrollView {
                 }
 
                 // Selected Day Detail Footer
-                RowLayout {
+                GridLayout {
                     id: selectedDayFooter
                     Layout.fillWidth: true
-                    spacing: 16
+                    columns: root.isNarrow ? 1 : 2
+                    columnSpacing: 16
+                    rowSpacing: 4
                     property var day: root.selectedDayData()
 
                     Label {
@@ -719,29 +721,42 @@ ScrollView {
                         font.weight: Font.DemiBold
                         color: "#0F172A"
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        elide: Text.ElideRight
                     }
 
-                    Label {
-                        text: selectedDayFooter.day.hasData
-                              ? qsTr("%1 · %2 steps")
-                                    .arg(appController.formatDistanceWithUnit(selectedDayFooter.day.distanceMeters))
-                                    .arg(selectedDayFooter.day.steps.toLocaleString())
-                              : qsTr("No synced distance")
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
-                        color: "#0F172A"
-                    }
+                    RowLayout {
+                        Layout.fillWidth: root.isNarrow
+                        Layout.alignment: root.isNarrow ? Qt.AlignLeft : Qt.AlignRight
+                        spacing: 12
 
-                    Label {
-                        readonly property int pct: Math.round((selectedDayFooter.day.distanceMeters / Math.max(1, appController.dailyDistanceGoalMeters)) * 100)
-                        text: !selectedDayFooter.day.hasData
-                              ? qsTr("0% of goal")
-                              : (selectedDayFooter.day.distanceMeters >= appController.dailyDistanceGoalMeters
-                                 ? qsTr("Goal reached (%1%)").arg(pct)
-                                 : qsTr("%1 to goal").arg(appController.formatDistanceWithUnit(appController.dailyDistanceGoalMeters - selectedDayFooter.day.distanceMeters)))
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
-                        color: (selectedDayFooter.day.hasData && selectedDayFooter.day.distanceMeters >= appController.dailyDistanceGoalMeters) ? "#16A34A" : "#64748B"
+                        Label {
+                            text: selectedDayFooter.day.hasData
+                                  ? qsTr("%1 · %2 steps")
+                                        .arg(appController.formatDistanceWithUnit(selectedDayFooter.day.distanceMeters))
+                                        .arg(selectedDayFooter.day.steps.toLocaleString())
+                                  : qsTr("No synced distance")
+                            font.pixelSize: 13
+                            font.weight: Font.Medium
+                            color: "#0F172A"
+                        }
+
+                        Item {
+                            visible: root.isNarrow
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            readonly property int pct: Math.round((selectedDayFooter.day.distanceMeters / Math.max(1, appController.dailyDistanceGoalMeters)) * 100)
+                            text: !selectedDayFooter.day.hasData
+                                  ? qsTr("0% of goal")
+                                  : (selectedDayFooter.day.distanceMeters >= appController.dailyDistanceGoalMeters
+                                     ? qsTr("Goal reached (%1%)").arg(pct)
+                                     : qsTr("%1 to goal").arg(appController.formatDistanceWithUnit(appController.dailyDistanceGoalMeters - selectedDayFooter.day.distanceMeters)))
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
+                            color: (selectedDayFooter.day.hasData && selectedDayFooter.day.distanceMeters >= appController.dailyDistanceGoalMeters) ? "#16A34A" : "#64748B"
+                        }
                     }
                 }
             }

@@ -269,9 +269,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                     }
 
-                    Button {
+                    FitButton {
                         text: qsTr("Recheck")
-                        flat: true
+                        variant: "subtle"
                         onClicked: appController.recheckBluetoothAvailability()
                     }
                 }
@@ -375,18 +375,31 @@ ApplicationWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: window.isCompact ? 80 : 24
-        height: 44
-        width: Math.min(parent.width - 32, toastLabel.implicitWidth + 36)
+        width: Math.min(parent.width - 32, Math.max(160, toastMetrics.width + 36))
+        height: Math.max(44, toastLabel.implicitHeight + 20)
         radius: 10
         color: isError ? "#DC2626" : "#0F172A"
+        clip: true
+
+        TextMetrics {
+            id: toastMetrics
+            font: toastLabel.font
+            text: toastBanner.text
+        }
 
         Label {
             id: toastLabel
-            anchors.centerIn: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
             text: toastBanner.text
             color: "#FFFFFF"
             font.pixelSize: 13
             font.weight: Font.Medium
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
         }
     }
 }

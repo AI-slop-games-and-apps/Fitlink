@@ -296,7 +296,7 @@ void BleWatchManager::connectToDevice(const QString &addressOrId) {
     connect(m_controller, &QLowEnergyController::serviceDiscovered,
             this, &BleWatchManager::onServiceDiscovered);
     connect(m_controller, &QLowEnergyController::discoveryFinished,
-            this, &BleWatchManager::onServiceDiscoveryFinished);
+            this, &BleWatchManager::onServiceDiscoveryFinished, Qt::QueuedConnection);
     connect(m_controller, &QLowEnergyController::mtuChanged,
             this, &BleWatchManager::onControllerMtuChanged);
 
@@ -322,6 +322,9 @@ void BleWatchManager::cleanupConnection() {
     m_pendingServiceDiscoveries.clear();
     m_discoveringService = nullptr;
     m_initializingGatt = false;
+    m_feeaConfigured = false;
+    m_feeaDetailsRetried = false;
+    m_deviceInfoQueried = false;
 
     m_gattOpTimer.stop();
     m_gattOpTimeoutTimer.stop();
@@ -472,6 +475,17 @@ void BleWatchManager::attachServiceSignals(QLowEnergyService *service) {
 }
 
 void BleWatchManager::onServiceDiscoveryFinished() {
+    // Safety net for BlueZ/cached GATT tables: ensure every service reported by controller->services()
+    // is instantiated even if an individual serviceDiscovered signal was missed.
+    if (m_controller) {
+        const auto allServices = m_controller->services();
+        for (const auto &uuid : allServices) {
+            if (!m_discoveredServiceUuids.contains(uuid.toString(QUuid::WithoutBraces))) {
+                onServiceDiscovered(uuid);
+            }
+        }
+    }
+
     emit packetLogged(QStringLiteral("system"),
                       tr("Discovered %1 GATT services").arg(m_discoveredServiceUuids.size()),
                       FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
@@ -487,21 +501,24 @@ void BleWatchManager::onServiceDiscoveryFinished() {
     m_gattOpQueue.clear();
     m_gattOpInFlight = false;
     m_initializingGatt = true;
+    m_feeaConfigured = false;
+    m_feeaDetailsRetried = false;
+    m_deviceInfoQueried = false;
 
-    // Discover service details STRICTLY ONE AT A TIME for Android BluetoothGatt stability.
-    // Order: Device Info first (so V1/V2 protocol is detected from Manufacturer Name), then 0xFEEA,
-    // then Battery, Heart Rate, Pulse Oximeter, Immediate Alert.
-    if (m_deviceInfoService) {
-        attachServiceSignals(m_deviceInfoService);
-        connect(m_deviceInfoService, &QLowEnergyService::stateChanged,
-                this, &BleWatchManager::onDeviceInfoServiceStateChanged);
-        m_pendingServiceDiscoveries.enqueue(m_deviceInfoService);
-    }
+    // Discover service details STRICTLY ONE AT A TIME for Android BluetoothGatt & BlueZ D-Bus stability.
+    // Order: 0xFEEA first so primary command/telemetry characteristics are guaranteed ready immediately,
+    // followed by Device Info (for V1/V2 detection), Battery, Heart Rate, Pulse Oximeter, Immediate Alert, ANS.
     if (m_feeaService) {
         attachServiceSignals(m_feeaService);
         connect(m_feeaService, &QLowEnergyService::stateChanged,
                 this, &BleWatchManager::onFeeaServiceStateChanged);
         m_pendingServiceDiscoveries.enqueue(m_feeaService);
+    }
+    if (m_deviceInfoService) {
+        attachServiceSignals(m_deviceInfoService);
+        connect(m_deviceInfoService, &QLowEnergyService::stateChanged,
+                this, &BleWatchManager::onDeviceInfoServiceStateChanged);
+        m_pendingServiceDiscoveries.enqueue(m_deviceInfoService);
     }
     if (m_batteryService) {
         attachServiceSignals(m_batteryService);
@@ -534,7 +551,29 @@ void BleWatchManager::onServiceDiscoveryFinished() {
         m_pendingServiceDiscoveries.enqueue(m_alertNotificationService);
     }
 
-    discoverNextService();
+    // Brief breather before kicking off service detail discovery so BlueZ D-Bus object paths finish settling.
+    QTimer::singleShot(80, this, &BleWatchManager::discoverNextService);
+}
+
+void BleWatchManager::handleServiceDetailsReady(QLowEnergyService *service) {
+    if (!service) {
+        return;
+    }
+    if (service == m_feeaService) {
+        onFeeaServiceStateChanged(QLowEnergyService::RemoteServiceDiscovered);
+    } else if (service == m_deviceInfoService) {
+        onDeviceInfoServiceStateChanged(QLowEnergyService::RemoteServiceDiscovered);
+    } else if (service == m_batteryService) {
+        onBatteryServiceStateChanged(QLowEnergyService::RemoteServiceDiscovered);
+    } else if (service == m_heartRateService) {
+        onHeartRateServiceStateChanged(QLowEnergyService::RemoteServiceDiscovered);
+    } else if (service == m_pulseOximeterService) {
+        onPulseOximeterServiceStateChanged(QLowEnergyService::RemoteServiceDiscovered);
+    } else if (service == m_immediateAlertService) {
+        onImmediateAlertServiceStateChanged(QLowEnergyService::RemoteServiceDiscovered);
+    } else if (service == m_alertNotificationService) {
+        onAlertNotificationServiceStateChanged(QLowEnergyService::RemoteServiceDiscovered);
+    }
 }
 
 void BleWatchManager::discoverNextService() {
@@ -546,14 +585,28 @@ void BleWatchManager::discoverNextService() {
         if (!next) {
             continue;
         }
+        const auto currentState = next->state();
+        if (currentState == QLowEnergyService::InvalidService) {
+            continue;
+        }
         m_discoveringService = next;
-        m_serviceDiscoveryTimer.start(4000);
-        next->discoverDetails();
+        // On Linux BlueZ D-Bus, services cached/resolved by bluetoothd may already be in RemoteServiceDiscovered.
+        // Calling discoverDetails() in that state is a no-op and will not re-emit stateChanged().
+        if (currentState == QLowEnergyService::RemoteServiceDiscovered) {
+            handleServiceDetailsReady(next);
+            return;
+        }
+        m_serviceDiscoveryTimer.start(8000);
+        if (currentState != QLowEnergyService::RemoteServiceDiscovering) {
+            // SkipValueDiscovery discovers all characteristics & descriptors (including CCCD) without
+            // auto-reading every readable attribute — preventing BlueZ/watch stalls on write/notify chars.
+            next->discoverDetails(QLowEnergyService::SkipValueDiscovery);
+        }
         return;
     }
 
     // All service details discovered — now drain the serialized initial GATT setup queue
-    // (Device Info reads, 0xFEE3/0xFEE1 CCCD enables, Battery read) before emitting Connected.
+    // (0xFEE3/0xFEE1 CCCD enables, Device Info reads, Battery read) before emitting Connected.
     processGattOpQueue();
 }
 
@@ -566,16 +619,81 @@ void BleWatchManager::advanceServiceDiscovery(QLowEnergyService *completedServic
 }
 
 void BleWatchManager::onServiceDiscoveryTimeout() {
-    if (m_discoveringService) {
+    QPointer<QLowEnergyService> timedOut = m_discoveringService;
+    m_discoveringService = nullptr;
+    if (timedOut) {
+        const auto chars = timedOut->characteristics();
         emit packetLogged(QStringLiteral("system"),
                           tr("Service Detail Timeout"),
                           QStringLiteral("-"),
-                          m_discoveringService->serviceUuid().toString(QUuid::WithoutBraces),
+                          QStringLiteral("%1 (state=%2, chars=%3)")
+                              .arg(timedOut->serviceUuid().toString(QUuid::WithoutBraces))
+                              .arg(static_cast<int>(timedOut->state()))
+                              .arg(chars.size()),
                           0,
                           QStringLiteral("error"));
-        m_discoveringService = nullptr;
+
+        if (!chars.isEmpty()) {
+            m_discoveringService = timedOut;
+            handleServiceDetailsReady(timedOut);
+            return;
+        }
+        if (timedOut == m_feeaService && !m_feeaDetailsRetried && m_controller) {
+            retryFeeaDiscovery();
+            return;
+        }
     }
     discoverNextService();
+}
+
+void BleWatchManager::retryFeeaDiscovery() {
+    if (!m_controller || m_feeaDetailsRetried) {
+        discoverNextService();
+        return;
+    }
+    m_feeaDetailsRetried = true;
+    emit packetLogged(QStringLiteral("system"),
+                      tr("Retrying 0xFEEA Discovery"),
+                      FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
+                      QStringLiteral("Recreating 0xFEEA service handle"),
+                      0,
+                      QStringLiteral("sent"));
+
+    if (m_feeaService) {
+        m_feeaService->disconnect();
+        m_feeaService->deleteLater();
+        m_feeaService = nullptr;
+    }
+
+    QTimer::singleShot(350, this, [this]() {
+        if (!m_controller) {
+            return;
+        }
+        m_feeaService = m_controller->createServiceObject(GattUuids::ServiceFeea, this);
+        if (!m_feeaService) {
+            discoverNextService();
+            return;
+        }
+        attachServiceSignals(m_feeaService);
+        connect(m_feeaService, &QLowEnergyService::stateChanged,
+                this, &BleWatchManager::onFeeaServiceStateChanged);
+
+        if (m_initializingGatt) {
+            m_discoveringService = m_feeaService;
+            if (m_feeaService->state() == QLowEnergyService::RemoteServiceDiscovered) {
+                handleServiceDetailsReady(m_feeaService);
+                return;
+            }
+            m_serviceDiscoveryTimer.start(8000);
+            m_feeaService->discoverDetails(QLowEnergyService::SkipValueDiscovery);
+        } else {
+            if (m_feeaService->state() == QLowEnergyService::RemoteServiceDiscovered) {
+                onFeeaServiceStateChanged(QLowEnergyService::RemoteServiceDiscovered);
+            } else {
+                m_feeaService->discoverDetails(QLowEnergyService::SkipValueDiscovery);
+            }
+        }
+    });
 }
 
 void BleWatchManager::onDeviceInfoServiceStateChanged(QLowEnergyService::ServiceState newState) {
@@ -603,13 +721,14 @@ void BleWatchManager::onDeviceInfoServiceStateChanged(QLowEnergyService::Service
     advanceServiceDiscovery(m_deviceInfoService);
 }
 
-void BleWatchManager::onFeeaServiceStateChanged(QLowEnergyService::ServiceState newState) {
-    if (newState == QLowEnergyService::InvalidService) {
-        advanceServiceDiscovery(m_feeaService);
-        return;
+bool BleWatchManager::populateFeeaCharacteristics(bool enqueueSetupOps) {
+    if (!m_feeaService) {
+        return false;
     }
-    if (newState != QLowEnergyService::RemoteServiceDiscovered || !m_feeaService) {
-        return;
+
+    const auto chars = m_feeaService->characteristics();
+    if (chars.isEmpty()) {
+        return false;
     }
 
     m_activityChar = m_feeaService->characteristic(GattUuids::CharActivity);
@@ -620,7 +739,6 @@ void BleWatchManager::onFeeaServiceStateChanged(QLowEnergyService::ServiceState 
     m_dataInChar = m_feeaService->characteristic(GattUuids::CharDataIn);
 
     QStringList charSummary;
-    const auto chars = m_feeaService->characteristics();
     for (const auto &ch : chars) {
         QStringList props;
         if (ch.properties() & QLowEnergyCharacteristic::Read) props << QStringLiteral("R");
@@ -649,28 +767,75 @@ void BleWatchManager::onFeeaServiceStateChanged(QLowEnergyService::ServiceState 
                       0,
                       QStringLiteral("ack"));
 
-    if (m_dataInChar.isValid()) {
-        enqueueSubscribeToNotify(m_feeaService, m_dataInChar, tr("Enable 0xFEE3 Notify"));
-    }
-    if (m_activityChar.isValid()) {
-        if (m_activityChar.properties() & (QLowEnergyCharacteristic::Notify | QLowEnergyCharacteristic::Indicate)) {
-            enqueueSubscribeToNotify(m_feeaService, m_activityChar, tr("Enable 0xFEE1 Notify"));
+    if (enqueueSetupOps && !m_feeaConfigured) {
+        m_feeaConfigured = true;
+        if (m_dataInChar.isValid()) {
+            enqueueSubscribeToNotify(m_feeaService, m_dataInChar, tr("Enable 0xFEE3 Notify"));
         }
-        if (m_activityChar.properties() & QLowEnergyCharacteristic::Read) {
-            enqueueReadChar(m_feeaService, m_activityChar, tr("Read Activity (0xFEE1)"));
+        if (m_activityChar.isValid()) {
+            if (m_activityChar.properties() & (QLowEnergyCharacteristic::Notify | QLowEnergyCharacteristic::Indicate)) {
+                enqueueSubscribeToNotify(m_feeaService, m_activityChar, tr("Enable 0xFEE1 Notify"));
+            }
+            if (m_activityChar.properties() & QLowEnergyCharacteristic::Read) {
+                enqueueReadChar(m_feeaService, m_activityChar, tr("Read Activity (0xFEE1)"));
+            }
+        }
+
+        // Subscribe to any additional Notify characteristics inside 0xFEEA so no watch telemetry is missed
+        for (const auto &ch : chars) {
+            if (ch.uuid() != m_dataInChar.uuid()
+                && ch.uuid() != m_activityChar.uuid()
+                && (ch.properties() & (QLowEnergyCharacteristic::Notify | QLowEnergyCharacteristic::Indicate))) {
+                enqueueSubscribeToNotify(m_feeaService, ch, tr("Enable 0xFEEA Aux Notify"));
+            }
         }
     }
 
-    // Subscribe to any additional Notify characteristics inside 0xFEEA so no watch telemetry is missed
-    for (const auto &ch : chars) {
-        if (ch.uuid() != m_dataInChar.uuid()
-            && ch.uuid() != m_activityChar.uuid()
-            && (ch.properties() & (QLowEnergyCharacteristic::Notify | QLowEnergyCharacteristic::Indicate))) {
-            enqueueSubscribeToNotify(m_feeaService, ch, tr("Enable 0xFEEA Aux Notify"));
-        }
+    return m_dataOutChar.isValid() || m_activityChar.isValid();
+}
+
+bool BleWatchManager::ensureFeeaCharacteristics() {
+    if (!m_feeaService) {
+        return false;
+    }
+    if (m_dataOutChar.isValid() && m_activityChar.isValid()) {
+        return true;
+    }
+    if (!m_feeaService->characteristics().isEmpty()) {
+        populateFeeaCharacteristics(!m_feeaConfigured);
+    } else if (m_feeaService->state() == QLowEnergyService::RemoteService) {
+        m_feeaService->discoverDetails(QLowEnergyService::SkipValueDiscovery);
+    } else if (!m_feeaDetailsRetried && m_controller
+               && m_feeaService->state() == QLowEnergyService::RemoteServiceDiscovered) {
+        retryFeeaDiscovery();
+    }
+    return m_dataOutChar.isValid() || m_activityChar.isValid();
+}
+
+void BleWatchManager::onFeeaServiceStateChanged(QLowEnergyService::ServiceState newState) {
+    if (newState == QLowEnergyService::InvalidService) {
+        advanceServiceDiscovery(m_feeaService);
+        return;
+    }
+    if (newState != QLowEnergyService::RemoteServiceDiscovered || !m_feeaService) {
+        return;
+    }
+
+    const bool foundAny = populateFeeaCharacteristics(true);
+    if (!foundAny && !m_feeaDetailsRetried && m_controller) {
+        // BlueZ D-Bus can occasionally mark 0xFEEA discovered before child characteristics appear.
+        m_serviceDiscoveryTimer.stop();
+        retryFeeaDiscovery();
+        return;
     }
 
     advanceServiceDiscovery(m_feeaService);
+
+    // If 0xFEEA completed discovery after initial GATT startup already transitioned to Connected,
+    // immediately query authoritative Manufacturer/Firmware info via 0x5A.
+    if (!m_initializingGatt && m_state == ConnectionState::Connected && m_dataOutChar.isValid() && !m_deviceInfoQueried) {
+        enqueueDeviceInfoQueries();
+    }
 }
 
 void BleWatchManager::onBatteryServiceStateChanged(QLowEnergyService::ServiceState newState) {
@@ -784,12 +949,17 @@ void BleWatchManager::enqueueSubscribeToNotify(QLowEnergyService *service,
     if (!service || !characteristic.isValid()) {
         return;
     }
-    const auto cccd = characteristic.descriptor(QBluetoothUuid::DescriptorType::ClientCharacteristicConfiguration);
+    QLowEnergyDescriptor cccd = characteristic.clientCharacteristicConfiguration();
+    if (!cccd.isValid()) {
+        cccd = characteristic.descriptor(QBluetoothUuid::DescriptorType::ClientCharacteristicConfiguration);
+    }
     if (!cccd.isValid()) {
         return;
     }
     const bool supportsNotify = (characteristic.properties() & QLowEnergyCharacteristic::Notify) != 0;
-    const QByteArray enableValue = supportsNotify ? QByteArray::fromHex("0100") : QByteArray::fromHex("0200");
+    const QByteArray enableValue = supportsNotify
+        ? QLowEnergyCharacteristic::CCCDEnableNotification
+        : QLowEnergyCharacteristic::CCCDEnableIndication;
 
     GattOp op;
     op.type = GattOp::Type::WriteDescriptor;
@@ -860,6 +1030,7 @@ void BleWatchManager::processGattOpQueue() {
     // Queue drained: if initial GATT discovery + setup just finished, transition to Connected!
     if (m_initializingGatt) {
         m_initializingGatt = false;
+        ensureFeeaCharacteristics();
         const auto activeVer = FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref);
         emit packetLogged(QStringLiteral("system"),
                           tr("GATT Ready"),
@@ -870,16 +1041,25 @@ void BleWatchManager::processGattOpQueue() {
         setState(ConnectionState::Connected);
         // Query authoritative watch-reported Manufacturer/Protocol (0x5A 00) and Firmware (0x5A 01)
         if (m_dataOutChar.isValid()) {
-            enqueuePacket(
-                FeeaCodec::encodeGetDeviceInfo(activeVer, FeeaCodec::SubCmdDeviceInfoManufacturer),
-                tr("Query Device Info (0x5A 00)")
-            );
-            enqueuePacket(
-                FeeaCodec::encodeGetDeviceInfo(activeVer, FeeaCodec::SubCmdDeviceInfoFirmware),
-                tr("Query Firmware Info (0x5A 01)")
-            );
+            enqueueDeviceInfoQueries();
         }
     }
+}
+
+void BleWatchManager::enqueueDeviceInfoQueries() {
+    if (!m_dataOutChar.isValid()) {
+        return;
+    }
+    m_deviceInfoQueried = true;
+    const auto activeVer = FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref);
+    enqueuePacket(
+        FeeaCodec::encodeGetDeviceInfo(activeVer, FeeaCodec::SubCmdDeviceInfoManufacturer),
+        tr("Query Device Info (0x5A 00)")
+    );
+    enqueuePacket(
+        FeeaCodec::encodeGetDeviceInfo(activeVer, FeeaCodec::SubCmdDeviceInfoFirmware),
+        tr("Query Firmware Info (0x5A 01)")
+    );
 }
 
 void BleWatchManager::finishActiveGattOp(int delayMs) {
@@ -1105,8 +1285,21 @@ void BleWatchManager::onCharacteristicChanged(const QLowEnergyCharacteristic &ch
 }
 
 bool BleWatchManager::enqueuePacket(const QByteArray &packet, const QString &actionLabel) {
-    if (m_state != ConnectionState::Connected || !m_feeaService || !m_dataOutChar.isValid()) {
-        emit errorOccurred(tr("Watch is not connected or 0xFEE2 write characteristic is unavailable."));
+    if (m_state != ConnectionState::Connected) {
+        emit errorOccurred(tr("Connect a watch before sending commands."));
+        return false;
+    }
+    ensureFeeaCharacteristics();
+    if (!m_feeaService) {
+        emit errorOccurred(tr("Connected device does not expose BLE service 0xFEEA."));
+        return false;
+    }
+    if (!m_dataOutChar.isValid()) {
+        if (m_feeaService->state() == QLowEnergyService::RemoteServiceDiscovering) {
+            emit errorOccurred(tr("Still discovering 0xFEEA characteristics — please try again in a moment."));
+        } else {
+            emit errorOccurred(tr("Watch 0xFEEA write characteristic (0xFEE2) is unavailable."));
+        }
         return false;
     }
 
@@ -1255,22 +1448,20 @@ void BleWatchManager::refreshDeviceInfo() {
         }
     }
     refreshBattery();
+    ensureFeeaCharacteristics();
     if (m_dataOutChar.isValid()) {
-        const auto activeVer = FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref);
-        enqueuePacket(
-            FeeaCodec::encodeGetDeviceInfo(activeVer, FeeaCodec::SubCmdDeviceInfoManufacturer),
-            tr("Query Device Info (0x5A 00)")
-        );
-        enqueuePacket(
-            FeeaCodec::encodeGetDeviceInfo(activeVer, FeeaCodec::SubCmdDeviceInfoFirmware),
-            tr("Query Firmware Info (0x5A 01)")
-        );
+        enqueueDeviceInfoQueries();
     }
 }
 
 bool BleWatchManager::requestHealthSync() {
-    if (m_state != ConnectionState::Connected || !m_feeaService) {
+    if (m_state != ConnectionState::Connected) {
         emit errorOccurred(tr("Connect a watch before refreshing steps and distance."));
+        return false;
+    }
+    ensureFeeaCharacteristics();
+    if (!m_feeaService) {
+        emit errorOccurred(tr("Connected device does not expose BLE service 0xFEEA."));
         return false;
     }
 
@@ -1290,13 +1481,17 @@ bool BleWatchManager::requestHealthSync() {
     }
 
     if (!sentAny) {
-        emit errorOccurred(tr("Watch does not expose 0xFEE1 or 0xFEE2 for steps and distance."));
+        if (m_feeaService->state() == QLowEnergyService::RemoteServiceDiscovering) {
+            emit errorOccurred(tr("Still discovering 0xFEEA characteristics — please try again in a moment."));
+        } else {
+            emit errorOccurred(tr("Watch does not expose 0xFEE1 or 0xFEE2 for steps and distance."));
+        }
     }
     return sentAny;
 }
 
 bool BleWatchManager::requestHeartRateReading() {
-    if (m_state != ConnectionState::Connected || !m_feeaService || !m_dataOutChar.isValid()) {
+    if (m_state != ConnectionState::Connected) {
         emit errorOccurred(tr("Connect a watch before measuring heart rate."));
         return false;
     }
@@ -1305,7 +1500,7 @@ bool BleWatchManager::requestHeartRateReading() {
 }
 
 bool BleWatchManager::requestSpo2Reading() {
-    if (m_state != ConnectionState::Connected || !m_feeaService || !m_dataOutChar.isValid()) {
+    if (m_state != ConnectionState::Connected) {
         emit errorOccurred(tr("Connect a watch before measuring SpO2."));
         return false;
     }
@@ -1314,7 +1509,7 @@ bool BleWatchManager::requestSpo2Reading() {
 }
 
 bool BleWatchManager::requestBloodPressureReading() {
-    if (m_state != ConnectionState::Connected || !m_feeaService || !m_dataOutChar.isValid()) {
+    if (m_state != ConnectionState::Connected) {
         emit errorOccurred(tr("Connect a watch before measuring blood pressure."));
         return false;
     }

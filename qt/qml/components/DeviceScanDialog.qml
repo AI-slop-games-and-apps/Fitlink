@@ -20,7 +20,8 @@ Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            Switch {
+            spacing: 8
+            FitSwitch {
                 text: qsTr("Show all BLE devices")
                 enabled: appController.bluetoothAvailable
                 checked: appController.showAllBleDevices
@@ -30,11 +31,11 @@ Dialog {
                 }
             }
             Item { Layout.fillWidth: true }
-            Button {
+            FitButton {
                 text: !appController.bluetoothAvailable
-                      ? qsTr("Recheck Bluetooth")
-                      : (appController.isScanning ? qsTr("Stop Scan") : qsTr("Rescan"))
-                flat: true
+                      ? qsTr("Recheck")
+                      : (appController.isScanning ? qsTr("Stop") : qsTr("Rescan"))
+                variant: "subtle"
                 onClicked: {
                     if (!appController.bluetoothAvailable) {
                         appController.recheckBluetoothAvailability()
@@ -94,9 +95,10 @@ Dialog {
                         }
                     }
 
-                    Button {
+                    FitButton {
                         text: qsTr("Pair")
-                        highlighted: true
+                        variant: "primary"
+                        implicitHeight: 36
                         onClicked: {
                             appController.connectToDevice(modelData.id)
                             root.close()
