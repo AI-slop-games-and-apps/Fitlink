@@ -54,18 +54,30 @@ qt_add_executable(fitlink
     ${FITLINK_SOURCES}
 )
 
+set(FITLINK_QML_FILES
+    qml/Main.qml
+    qml/components/DeviceScanDialog.qml
+    qml/components/FitIcon.qml
+    qml/views/OverviewView.qml
+    qml/views/ActivityView.qml
+    qml/views/TimeSyncView.qml
+    qml/views/NotificationsView.qml
+    qml/views/DeviceProtocolView.qml
+)
+
+# Flatten QML resource paths to the FitLink module root (qrc:/qt/qml/FitLink/<Type>.qml)
+# so all components and views resolve reliably across Qt 6.5-6.9 on Debian, Droidian, and Android.
+foreach(_qml_file IN LISTS FITLINK_QML_FILES)
+    get_filename_component(_qml_name "${_qml_file}" NAME)
+    set_source_files_properties("${_qml_file}" PROPERTIES
+        QT_RESOURCE_ALIAS "${_qml_name}"
+    )
+endforeach()
+
 qt_add_qml_module(fitlink
     URI FitLink
     VERSION 1.0
-    QML_FILES
-        qml/Main.qml
-        qml/components/DeviceScanDialog.qml
-        qml/components/FitIcon.qml
-        qml/views/OverviewView.qml
-        qml/views/ActivityView.qml
-        qml/views/TimeSyncView.qml
-        qml/views/NotificationsView.qml
-        qml/views/DeviceProtocolView.qml
+    QML_FILES ${FITLINK_QML_FILES}
 )
 
 target_include_directories(fitlink PRIVATE
@@ -122,7 +134,7 @@ if(UNIX AND NOT ANDROID AND NOT APPLE)
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Qt 6 BLE Smartwatch Companion (0xFEEA Protocol)")
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
     set(CPACK_DEBIAN_PACKAGE_SECTION "utils")
-    set(CPACK_DEBIAN_PACKAGE_DEPENDS "qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window")
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window")
     set(CPACK_DEBIAN_PACKAGE_SUGGESTS "bluez")
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
     include(CPack)
