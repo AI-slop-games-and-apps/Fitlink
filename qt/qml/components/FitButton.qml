@@ -8,12 +8,12 @@ AbstractButton {
     property string variant: "secondary"
     property string iconName: ""
     property int iconSize: 15
-    property int horizontalPadding: variant === "subtle" ? 10 : 14
+    property int padX: variant === "subtle" ? 10 : 14
 
     padding: 0
     hoverEnabled: true
     implicitHeight: variant === "subtle" ? 34 : 40
-    implicitWidth: contentRow.implicitWidth + (horizontalPadding * 2)
+    implicitWidth: contentRow.implicitWidth + (padX * 2)
 
     background: Rectangle {
         radius: control.variant === "subtle" ? 8 : 10
