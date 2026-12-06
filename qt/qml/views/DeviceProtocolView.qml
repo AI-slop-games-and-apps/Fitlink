@@ -20,8 +20,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: infoCol.implicitHeight + 40
             radius: 14
-            color: "#FFFFFF"
-            border.color: "#E2E8F0"
+            color: appController.themeSurface
+            border.color: appController.themeBorder
             border.width: 1
 
             ColumnLayout {
@@ -41,12 +41,12 @@ ScrollView {
                             text: qsTr("Device Information")
                             font.pixelSize: 16
                             font.weight: Font.DemiBold
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                         }
                         Label {
                             text: qsTr("Live values reported by watch via GATT 0x180A, 0x180F, and 0xFEEA 0x5A")
                             font.pixelSize: 12
-                            color: "#64748B"
+                            color: appController.themeTextMuted
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -71,13 +71,13 @@ ScrollView {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("Device Name (BLE GAP)"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("Device Name (BLE GAP)"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: appController.isConnected && appController.deviceName ? appController.deviceName : "-"
                             font.pixelSize: 14
                             font.family: "monospace"
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -86,13 +86,13 @@ ScrollView {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("Manufacturer / Protocol (0x2A29 · 0x5A 00)"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("Manufacturer / Protocol (0x2A29 · 0x5A 00)"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: appController.deviceInfo.manufacturer || "-"
                             font.pixelSize: 14
                             font.family: "monospace"
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -101,13 +101,13 @@ ScrollView {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("Firmware Version (0x2A26 · 0x5A 01)"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("Firmware Version (0x2A26 · 0x5A 01)"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: appController.deviceInfo.firmware || "-"
                             font.pixelSize: 14
                             font.family: "monospace"
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -116,12 +116,12 @@ ScrollView {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("Detected / Active Protocol"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("Detected / Active Protocol"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: qsTr("%1 · %2").arg(appController.detectedProtocolLabel).arg(appController.activeProtocolLabel)
                             font.pixelSize: 14
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -130,25 +130,25 @@ ScrollView {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("Battery Level (0x2A19)"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("Battery Level (0x2A19)"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: appController.batteryLevel >= 0 ? appController.batteryLevel + "%" : "-"
                             font.pixelSize: 14
                             font.family: "monospace"
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                         }
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("BLE Address / Device ID"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("BLE Address / Device ID"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: appController.deviceAddress || "-"
                             font.pixelSize: 14
                             font.family: "monospace"
-                            color: "#475569"
+                            color: appController.themeTextSecondary
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
@@ -158,13 +158,13 @@ ScrollView {
                         visible: Boolean(appController.deviceInfo.software) && appController.deviceInfo.software !== appController.deviceInfo.firmware
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("Software Revision (0x2A28)"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("Software Revision (0x2A28)"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: appController.deviceInfo.software || "-"
                             font.pixelSize: 14
                             font.family: "monospace"
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                         }
                     }
 
@@ -172,13 +172,13 @@ ScrollView {
                         visible: Boolean(appController.deviceInfo.model)
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("Model Number (0x2A24)"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("Model Number (0x2A24)"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: appController.deviceInfo.model || "-"
                             font.pixelSize: 14
                             font.family: "monospace"
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                         }
                     }
 
@@ -186,13 +186,13 @@ ScrollView {
                         visible: Boolean(appController.deviceInfo.hardware)
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("Hardware Revision (0x2A27)"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("Hardware Revision (0x2A27)"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: appController.deviceInfo.hardware || "-"
                             font.pixelSize: 14
                             font.family: "monospace"
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                         }
                     }
 
@@ -200,13 +200,13 @@ ScrollView {
                         visible: Boolean(appController.deviceInfo.serial)
                         Layout.fillWidth: true
                         spacing: 2
-                        Label { text: qsTr("Serial Number (0x2A25)"); font.pixelSize: 12; color: "#64748B" }
+                        Label { text: qsTr("Serial Number (0x2A25)"); font.pixelSize: 12; color: appController.themeTextMuted }
                         Label {
                             text: appController.deviceInfo.serial || "-"
                             font.pixelSize: 14
                             font.family: "monospace"
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                         }
                     }
                 }
@@ -218,8 +218,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: protoCol.implicitHeight + 40
             radius: 14
-            color: "#FFFFFF"
-            border.color: "#E2E8F0"
+            color: appController.themeSurface
+            border.color: appController.themeBorder
             border.width: 1
 
             ColumnLayout {
@@ -228,7 +228,7 @@ ScrollView {
                 anchors.margins: 20
                 spacing: 14
 
-                Label { text: qsTr("FEEA Protocol & BLE Framing"); font.pixelSize: 16; font.weight: Font.DemiBold; color: "#0F172A" }
+                Label { text: qsTr("FEEA Protocol & BLE Framing"); font.pixelSize: 16; font.weight: Font.DemiBold; color: appController.themeTextPrimary }
 
                 GridLayout {
                     Layout.fillWidth: true
@@ -240,7 +240,7 @@ ScrollView {
                         text: qsTr("Protocol Mode")
                         font.pixelSize: 13
                         font.weight: Font.Medium
-                        color: "#0F172A"
+                        color: appController.themeTextPrimary
                         Layout.fillWidth: true
                     }
 
@@ -256,7 +256,7 @@ ScrollView {
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
-                    color: "#E2E8F0"
+                    color: appController.themeBorder
                 }
 
                 // Collapsed Advanced BLE Settings toggle row
@@ -274,12 +274,12 @@ ScrollView {
                             text: qsTr("Advanced BLE Settings")
                             font.pixelSize: 13
                             font.weight: Font.Medium
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                         }
                         Label {
                             text: qsTr("MTU %1 B · Write delay %2 ms").arg(appController.mtuSize).arg(appController.writeDelayMs)
                             font.pixelSize: 12
-                            color: "#64748B"
+                            color: appController.themeTextMuted
                         }
                     }
 
@@ -298,14 +298,14 @@ ScrollView {
                     Label {
                         text: qsTr("Safe defaults (20 B, 50 ms) work on all 0xFEEA watches. Increase delay if long notifications drop.")
                         font.pixelSize: 12
-                        color: "#64748B"
+                        color: appController.themeTextMuted
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        Label { text: qsTr("MTU Chunk Size: %1 bytes").arg(appController.mtuSize); font.pixelSize: 13; color: "#475569" }
+                        Label { text: qsTr("MTU Chunk Size: %1 bytes").arg(appController.mtuSize); font.pixelSize: 13; color: appController.themeTextSecondary }
                         Slider {
                             Layout.fillWidth: true
                             from: 20
@@ -318,7 +318,7 @@ ScrollView {
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        Label { text: qsTr("Inter-Chunk Write Delay: %1 ms").arg(appController.writeDelayMs); font.pixelSize: 13; color: "#475569" }
+                        Label { text: qsTr("Inter-Chunk Write Delay: %1 ms").arg(appController.writeDelayMs); font.pixelSize: 13; color: appController.themeTextSecondary }
                         Slider {
                             Layout.fillWidth: true
                             from: 20
@@ -347,8 +347,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: Math.max(180, logCol.implicitHeight + 40)
             radius: 14
-            color: "#FFFFFF"
-            border.color: "#E2E8F0"
+            color: appController.themeSurface
+            border.color: appController.themeBorder
             border.width: 1
 
             ColumnLayout {
@@ -364,7 +364,7 @@ ScrollView {
                         text: qsTr("BLE Packet Activity Log")
                         font.pixelSize: 16
                         font.weight: Font.DemiBold
-                        color: "#0F172A"
+                        color: appController.themeTextPrimary
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -403,7 +403,7 @@ ScrollView {
                         }
                         background: Rectangle {
                             radius: 8
-                            color: copyLogBtn.pressed ? "#E2E8F0" : (copyLogBtn.hovered ? "#F1F5F9" : "transparent")
+                            color: copyLogBtn.pressed ? appController.themeSurfaceMuted : (copyLogBtn.hovered ? appController.themeSurfaceSubtle : "transparent")
                             opacity: copyLogBtn.enabled ? 1.0 : 0.4
                         }
                         contentItem: Item {
@@ -411,7 +411,7 @@ ScrollView {
                                 anchors.centerIn: parent
                                 name: copyLogBtn.copied ? "check" : "copy"
                                 size: 16
-                                color: copyLogBtn.copied ? "#16A34A" : "#64748B"
+                                color: copyLogBtn.copied ? "#16A34A" : appController.themeTextMuted
                             }
                         }
                     }
@@ -427,7 +427,7 @@ ScrollView {
                         onClicked: appController.clearPacketLog()
                         background: Rectangle {
                             radius: 8
-                            color: clearLogBtn.pressed ? "#FEE2E2" : (clearLogBtn.hovered ? "#F1F5F9" : "transparent")
+                            color: clearLogBtn.pressed ? (appController.effectiveDarkTheme ? "#3F1D24" : "#FEE2E2") : (clearLogBtn.hovered ? appController.themeSurfaceSubtle : "transparent")
                             opacity: clearLogBtn.enabled ? 1.0 : 0.4
                         }
                         contentItem: Item {
@@ -435,7 +435,7 @@ ScrollView {
                                 anchors.centerIn: parent
                                 name: "trash"
                                 size: 16
-                                color: clearLogBtn.hovered ? "#DC2626" : "#64748B"
+                                color: clearLogBtn.hovered ? "#DC2626" : appController.themeTextMuted
                             }
                         }
                     }
@@ -449,15 +449,15 @@ ScrollView {
                         spacing: 2
                         RowLayout {
                             Layout.fillWidth: true
-                            Label { text: modelData.timestamp + " · " + modelData.direction.toUpperCase(); font.pixelSize: 12; color: "#2563EB" }
-                            Label { text: modelData.actionLabel; font.pixelSize: 13; font.weight: Font.Medium; color: "#0F172A"; Layout.fillWidth: true }
-                            Label { text: qsTr("%1 chunk(s)").arg(modelData.chunkCount); font.pixelSize: 12; color: "#64748B" }
+                            Label { text: modelData.timestamp + " · " + modelData.direction.toUpperCase(); font.pixelSize: 12; color: appController.themeAccent }
+                            Label { text: modelData.actionLabel; font.pixelSize: 13; font.weight: Font.Medium; color: appController.themeTextPrimary; Layout.fillWidth: true }
+                            Label { text: qsTr("%1 chunk(s)").arg(modelData.chunkCount); font.pixelSize: 12; color: appController.themeTextMuted }
                         }
                         Label {
                             text: modelData.hexPreview
                             font.pixelSize: 11
                             font.family: "monospace"
-                            color: "#475569"
+                            color: appController.themeTextSecondary
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }

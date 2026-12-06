@@ -9,12 +9,16 @@
 #endif
 
 #include <QDir>
+#include <QEvent>
 #include <QFile>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPalette>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <QTime>
 #include <QUuid>
 #include <algorithm>
@@ -57,6 +61,17 @@ AppController::AppController(QObject *parent)
     });
 
     loadPersistedState();
+
+    if (qGuiApp) {
+        qGuiApp->installEventFilter(this);
+        if (auto *hints = qGuiApp->styleHints()) {
+            connect(hints, &QStyleHints::colorSchemeChanged, this, [this]() {
+                if (m_useSystemPalette) {
+                    emit themeChanged();
+                }
+            });
+        }
+    }
 
     m_schedulerTimer.setInterval(1000);
     connect(&m_schedulerTimer, &QTimer::timeout, this, &AppController::onSchedulerTick);
@@ -151,6 +166,213 @@ AppController::AppController(QObject *parent)
             step
         );
     });
+}
+
+bool AppController::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == qGuiApp && event && event->type() == QEvent::ApplicationPaletteChange) {
+        if (m_useSystemPalette) {
+            emit themeChanged();
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+void AppController::setUseSystemPalette(bool enabled) {
+    if (m_useSystemPalette == enabled) {
+        return;
+    }
+    m_useSystemPalette = enabled;
+    emit themeChanged();
+    savePersistedState();
+}
+
+void AppController::setDarkTheme(bool enabled) {
+    if (!m_useSystemPalette && m_darkTheme == enabled) {
+        return;
+    }
+    m_useSystemPalette = false;
+    m_darkTheme = enabled;
+    emit themeChanged();
+    savePersistedState();
+}
+
+void AppController::toggleDarkTheme() {
+    const bool nextDark = !effectiveDarkTheme();
+    m_useSystemPalette = false;
+    m_darkTheme = nextDark;
+    emit themeChanged();
+    savePersistedState();
+}
+
+bool AppController::effectiveDarkTheme() const {
+    if (!m_useSystemPalette) {
+        return m_darkTheme;
+    }
+    if (qGuiApp) {
+        if (auto *hints = qGuiApp->styleHints()) {
+            const auto scheme = hints->colorScheme();
+            if (scheme == Qt::ColorScheme::Dark) {
+                return true;
+            }
+            if (scheme == Qt::ColorScheme::Light) {
+                return false;
+            }
+        }
+        const QColor winBg = qGuiApp->palette().color(QPalette::Window);
+        if (winBg.isValid()) {
+            return winBg.lightnessF() < 0.5;
+        }
+    }
+    return m_darkTheme;
+}
+
+void AppController::setColorPaletteId(const QString &paletteId) {
+    QString normalized = QStringLiteral("cobalt");
+    if (paletteId == QStringLiteral("teal")
+        || paletteId == QStringLiteral("sage")
+        || paletteId == QStringLiteral("indigo")
+        || paletteId == QStringLiteral("cobalt")) {
+        normalized = paletteId;
+    }
+    if (!m_useSystemPalette && m_colorPaletteId == normalized) {
+        return;
+    }
+    m_useSystemPalette = false;
+    m_colorPaletteId = normalized;
+    emit themeChanged();
+    savePersistedState();
+}
+
+static QColor resolveSystemAccentColor() {
+    if (qGuiApp) {
+        const QPalette pal = qGuiApp->palette();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+        QColor c = pal.color(QPalette::Active, QPalette::Accent);
+        if (!c.isValid() || c.saturation() < 20) {
+            c = pal.color(QPalette::Active, QPalette::Highlight);
+        }
+#else
+        QColor c = pal.color(QPalette::Active, QPalette::Highlight);
+#endif
+        if (c.isValid() && c.saturation() >= 20 && c.lightness() >= 35 && c.lightness() <= 220) {
+            return c;
+        }
+    }
+    return QColor(QStringLiteral("#2563EB"));
+}
+
+QColor AppController::themeAccent() const {
+    if (m_useSystemPalette) {
+        return resolveSystemAccentColor();
+    }
+    if (m_colorPaletteId == QStringLiteral("teal")) return QColor(QStringLiteral("#0F766E"));
+    if (m_colorPaletteId == QStringLiteral("sage")) return QColor(QStringLiteral("#15803D"));
+    if (m_colorPaletteId == QStringLiteral("indigo")) return QColor(QStringLiteral("#4F46E5"));
+    return QColor(QStringLiteral("#2563EB"));
+}
+
+QColor AppController::themeAccentPressed() const {
+    if (m_useSystemPalette) {
+        return resolveSystemAccentColor().darker(118);
+    }
+    if (m_colorPaletteId == QStringLiteral("teal")) return QColor(QStringLiteral("#115E59"));
+    if (m_colorPaletteId == QStringLiteral("sage")) return QColor(QStringLiteral("#166534"));
+    if (m_colorPaletteId == QStringLiteral("indigo")) return QColor(QStringLiteral("#4338CA"));
+    return QColor(QStringLiteral("#1D4ED8"));
+}
+
+QColor AppController::themeAccentTonal() const {
+    const bool dark = effectiveDarkTheme();
+    if (m_useSystemPalette) {
+        QColor c = resolveSystemAccentColor();
+        c.setAlpha(dark ? 56 : 32);
+        return c;
+    }
+    if (m_colorPaletteId == QStringLiteral("teal")) {
+        return dark ? QColor(20, 184, 166, 56) : QColor(QStringLiteral("#CCFBF1"));
+    }
+    if (m_colorPaletteId == QStringLiteral("sage")) {
+        return dark ? QColor(34, 197, 94, 56) : QColor(QStringLiteral("#DCFCE7"));
+    }
+    if (m_colorPaletteId == QStringLiteral("indigo")) {
+        return dark ? QColor(99, 102, 241, 56) : QColor(QStringLiteral("#EEF2FF"));
+    }
+    return dark ? QColor(37, 99, 235, 56) : QColor(QStringLiteral("#EFF6FF"));
+}
+
+QColor AppController::themeAccentBorder() const {
+    const bool dark = effectiveDarkTheme();
+    if (m_useSystemPalette) {
+        QColor c = resolveSystemAccentColor();
+        c.setAlpha(dark ? 115 : 95);
+        return c;
+    }
+    if (m_colorPaletteId == QStringLiteral("teal")) {
+        return dark ? QColor(45, 212, 191, 115) : QColor(QStringLiteral("#99F6E4"));
+    }
+    if (m_colorPaletteId == QStringLiteral("sage")) {
+        return dark ? QColor(74, 222, 128, 115) : QColor(QStringLiteral("#BBF7D0"));
+    }
+    if (m_colorPaletteId == QStringLiteral("indigo")) {
+        return dark ? QColor(129, 140, 248, 115) : QColor(QStringLiteral("#C7D2FE"));
+    }
+    return dark ? QColor(96, 165, 250, 115) : QColor(QStringLiteral("#BFDBFE"));
+}
+
+static QColor mixColor(const QColor &base, const QColor &tint, double tintRatio) {
+    const double t = std::clamp(tintRatio, 0.0, 1.0);
+    const double inv = 1.0 - t;
+    const int r = static_cast<int>(base.red() * inv + tint.red() * t + 0.5);
+    const int g = static_cast<int>(base.green() * inv + tint.green() * t + 0.5);
+    const int b = static_cast<int>(base.blue() * inv + tint.blue() * t + 0.5);
+    return QColor(std::clamp(r, 0, 255), std::clamp(g, 0, 255), std::clamp(b, 0, 255));
+}
+
+QColor AppController::themeCanvas() const {
+    const QColor base = effectiveDarkTheme() ? QColor(QStringLiteral("#0B0F17")) : QColor(QStringLiteral("#F6F7F9"));
+    return mixColor(base, themeAccent(), 0.04);
+}
+
+QColor AppController::themeSurface() const {
+    const bool dark = effectiveDarkTheme();
+    const QColor base = dark ? QColor(QStringLiteral("#121722")) : QColor(QStringLiteral("#FFFFFF"));
+    return mixColor(base, themeAccent(), dark ? 0.045 : 0.025);
+}
+
+QColor AppController::themeSurfaceSubtle() const {
+    const bool dark = effectiveDarkTheme();
+    const QColor base = dark ? QColor(QStringLiteral("#181F2C")) : QColor(QStringLiteral("#F8F9FA"));
+    return mixColor(base, themeAccent(), dark ? 0.06 : 0.045);
+}
+
+QColor AppController::themeSurfaceMuted() const {
+    const bool dark = effectiveDarkTheme();
+    const QColor base = dark ? QColor(QStringLiteral("#202938")) : QColor(QStringLiteral("#F1F3F5"));
+    return mixColor(base, themeAccent(), dark ? 0.075 : 0.06);
+}
+
+QColor AppController::themeBorder() const {
+    const bool dark = effectiveDarkTheme();
+    const QColor base = dark ? QColor(QStringLiteral("#252E3F")) : QColor(QStringLiteral("#E4E7EC"));
+    return mixColor(base, themeAccent(), dark ? 0.10 : 0.08);
+}
+
+QColor AppController::themeBorderStrong() const {
+    const bool dark = effectiveDarkTheme();
+    const QColor base = dark ? QColor(QStringLiteral("#344055")) : QColor(QStringLiteral("#CFD5DE"));
+    return mixColor(base, themeAccent(), dark ? 0.10 : 0.08);
+}
+
+QColor AppController::themeTextPrimary() const {
+    return effectiveDarkTheme() ? QColor(QStringLiteral("#F1F5F9")) : QColor(QStringLiteral("#0F172A"));
+}
+
+QColor AppController::themeTextSecondary() const {
+    return effectiveDarkTheme() ? QColor(QStringLiteral("#CBD5E1")) : QColor(QStringLiteral("#475569"));
+}
+
+QColor AppController::themeTextMuted() const {
+    return effectiveDarkTheme() ? QColor(QStringLiteral("#94A3B8")) : QColor(QStringLiteral("#64748B"));
 }
 
 int AppController::connectionState() const {
@@ -1073,6 +1295,17 @@ void AppController::loadPersistedState() {
     m_ble->setPreferWriteNoResponse(settings.value(QStringLiteral("notifications/preferWriteNoResponse"), true).toBool());
     m_osBridge->setEnabled(settings.value(QStringLiteral("notifications/osMirroringEnabled"), true).toBool());
 
+    m_useSystemPalette = settings.value(QStringLiteral("appearance/useSystemPalette"), false).toBool();
+    m_darkTheme = settings.value(QStringLiteral("appearance/darkTheme"), false).toBool();
+    const QString savedPalette = settings.value(QStringLiteral("appearance/colorPaletteId"), QStringLiteral("cobalt")).toString();
+    if (savedPalette == QStringLiteral("teal")
+        || savedPalette == QStringLiteral("sage")
+        || savedPalette == QStringLiteral("indigo")) {
+        m_colorPaletteId = savedPalette;
+    } else {
+        m_colorPaletteId = QStringLiteral("cobalt");
+    }
+
     QFile file(stateFilePath());
     if (file.open(QIODevice::ReadOnly)) {
         const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
@@ -1108,6 +1341,9 @@ void AppController::savePersistedState() const {
     settings.setValue(QStringLiteral("notifications/payloadFormat"), static_cast<int>(m_ble->notificationFormat()));
     settings.setValue(QStringLiteral("notifications/preferWriteNoResponse"), m_ble->preferWriteNoResponse());
     settings.setValue(QStringLiteral("notifications/osMirroringEnabled"), m_osBridge->isEnabled());
+    settings.setValue(QStringLiteral("appearance/useSystemPalette"), m_useSystemPalette);
+    settings.setValue(QStringLiteral("appearance/darkTheme"), m_darkTheme);
+    settings.setValue(QStringLiteral("appearance/colorPaletteId"), m_colorPaletteId);
 
     QJsonObject root;
     root[QStringLiteral("appFilters")] = QJsonArray::fromVariantList(m_appFilters);

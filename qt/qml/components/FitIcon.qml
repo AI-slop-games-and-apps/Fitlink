@@ -258,6 +258,60 @@ Canvas {
             ctx.lineTo(12, 15)
             ctx.lineTo(17.5, 9.5)
             ctx.stroke()
+        } else if (name === "chevronRight") {
+            ctx.beginPath()
+            ctx.moveTo(9.5, 6.5)
+            ctx.lineTo(15, 12)
+            ctx.lineTo(9.5, 17.5)
+            ctx.stroke()
+        } else if (name === "chevronLeft") {
+            ctx.beginPath()
+            ctx.moveTo(14.5, 6.5)
+            ctx.lineTo(9, 12)
+            ctx.lineTo(14.5, 17.5)
+            ctx.stroke()
+        } else if (name === "close") {
+            ctx.beginPath()
+            ctx.moveTo(6.5, 6.5)
+            ctx.lineTo(17.5, 17.5)
+            ctx.moveTo(17.5, 6.5)
+            ctx.lineTo(6.5, 17.5)
+            ctx.stroke()
+        } else if (name === "sun") {
+            ctx.beginPath()
+            ctx.arc(12, 12, 4.2, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(12, 2.5); ctx.lineTo(12, 4.8)
+            ctx.moveTo(12, 19.2); ctx.lineTo(12, 21.5)
+            ctx.moveTo(2.5, 12); ctx.lineTo(4.8, 12)
+            ctx.moveTo(19.2, 12); ctx.lineTo(21.5, 12)
+            ctx.moveTo(5.3, 5.3); ctx.lineTo(6.9, 6.9)
+            ctx.moveTo(17.1, 17.1); ctx.lineTo(18.7, 18.7)
+            ctx.moveTo(18.7, 5.3); ctx.lineTo(17.1, 6.9)
+            ctx.moveTo(6.9, 17.1); ctx.lineTo(5.3, 18.7)
+            ctx.stroke()
+        } else if (name === "moon") {
+            ctx.beginPath()
+            ctx.moveTo(19.5, 14.5)
+            ctx.arc(12, 12, 8.2, 0.12 * Math.PI, 1.42 * Math.PI, false)
+            ctx.quadraticCurveTo(10.5, 13.5, 19.5, 14.5)
+            ctx.closePath()
+            ctx.stroke()
+        } else if (name === "settings") {
+            ctx.beginPath()
+            ctx.arc(12, 12, 3.2, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(12, 12, 6.8, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            for (var i = 0; i < 8; ++i) {
+                var a = (i * Math.PI) / 4.0
+                ctx.moveTo(12 + Math.cos(a) * 6.8, 12 + Math.sin(a) * 6.8)
+                ctx.lineTo(12 + Math.cos(a) * 9.3, 12 + Math.sin(a) * 9.3)
+            }
+            ctx.stroke()
         }
 
         ctx.restore()

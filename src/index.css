@@ -17,12 +17,42 @@
   --color-primary-tonal: #EFF6FF;
 }
 
+:root {
+  --fl-accent: #2563EB;
+  --fl-accent-hover: #1D4ED8;
+  --fl-accent-tonal: #EFF6FF;
+  --fl-accent-border: #BFDBFE;
+  --fl-canvas: color-mix(in srgb, #F6F7F9 96%, var(--fl-accent) 4%);
+  --fl-surface: color-mix(in srgb, #FFFFFF 97.5%, var(--fl-accent) 2.5%);
+  --fl-surface-subtle: color-mix(in srgb, #F8F9FA 95.5%, var(--fl-accent) 4.5%);
+  --fl-surface-muted: color-mix(in srgb, #F1F3F5 94%, var(--fl-accent) 6%);
+  --fl-border: color-mix(in srgb, #E4E7EC 92%, var(--fl-accent) 8%);
+  --fl-border-strong: color-mix(in srgb, #CFD5DE 92%, var(--fl-accent) 8%);
+  --fl-ink: #0F172A;
+  --fl-ink-muted: #475569;
+  --fl-ink-subtle: #64748B;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --fl-canvas: color-mix(in srgb, #0B0F17 96%, var(--fl-accent) 4%);
+  --fl-surface: color-mix(in srgb, #121722 95.5%, var(--fl-accent) 4.5%);
+  --fl-surface-subtle: color-mix(in srgb, #181F2C 94%, var(--fl-accent) 6%);
+  --fl-surface-muted: color-mix(in srgb, #202938 92.5%, var(--fl-accent) 7.5%);
+  --fl-border: color-mix(in srgb, #252E3F 90%, var(--fl-accent) 10%);
+  --fl-border-strong: color-mix(in srgb, #344055 90%, var(--fl-accent) 10%);
+  --fl-ink: #F1F5F9;
+  --fl-ink-muted: #CBD5E1;
+  --fl-ink-subtle: #94A3B8;
+}
+
 @layer base {
   html,
   body {
     font-family: var(--font-sans);
-    background-color: var(--color-canvas);
-    color: var(--color-ink);
+    background-color: var(--fl-canvas);
+    color: var(--fl-ink);
+    transition: background-color 150ms ease, color 150ms ease;
   }
 
   h1,
@@ -32,6 +62,96 @@
     font-family: var(--font-display);
     text-wrap: balance;
   }
+}
+
+/* Dynamic accent palette bindings across all existing views */
+.bg-\[\#2563EB\] {
+  background-color: var(--fl-accent) !important;
+}
+.hover\:bg-\[\#1D4ED8\]:hover {
+  background-color: var(--fl-accent-hover) !important;
+}
+.text-\[\#2563EB\] {
+  color: var(--fl-accent) !important;
+}
+.bg-\[\#EFF6FF\] {
+  background-color: var(--fl-accent-tonal) !important;
+}
+.border-\[\#2563EB\],
+.border-\[\#BFDBFE\] {
+  border-color: var(--fl-accent-border) !important;
+}
+.focus-visible\:outline-\[\#2563EB\]:focus-visible {
+  outline-color: var(--fl-accent) !important;
+}
+.focus\:border-\[\#2563EB\]:focus {
+  border-color: var(--fl-accent) !important;
+}
+.accent-\[\#2563EB\] {
+  accent-color: var(--fl-accent) !important;
+}
+
+/* Accent-tinted surface & border bindings across both Light and Dark themes */
+.bg-\[\#F5F7FA\] {
+  background-color: var(--fl-canvas) !important;
+}
+.bg-white {
+  background-color: var(--fl-surface) !important;
+}
+[role="switch"] > span.bg-white {
+  background-color: #FFFFFF !important;
+}
+.bg-\[\#F8FAFC\] {
+  background-color: var(--fl-surface-subtle) !important;
+}
+.bg-\[\#F1F5F9\] {
+  background-color: var(--fl-surface-muted) !important;
+}
+.hover\:bg-\[\#F8FAFC\]:hover {
+  background-color: var(--fl-surface-subtle) !important;
+}
+.hover\:bg-\[\#F1F5F9\]:hover,
+.hover\:bg-\[\#E2E8F0\]:hover {
+  background-color: var(--fl-surface-muted) !important;
+}
+.border-\[\#E2E8F0\],
+.divide-\[\#E2E8F0\] > :not(:last-child) {
+  border-color: var(--fl-border) !important;
+}
+.border-\[\#CBD5E1\] {
+  border-color: var(--fl-border-strong) !important;
+}
+
+/* Dark theme typography & input tokens across all existing views */
+html[data-theme="dark"] .text-\[\#0F172A\] {
+  color: var(--fl-ink) !important;
+}
+html[data-theme="dark"] .text-\[\#475569\] {
+  color: var(--fl-ink-muted) !important;
+}
+html[data-theme="dark"] .text-\[\#64748B\] {
+  color: var(--fl-ink-subtle) !important;
+}
+html[data-theme="dark"] .hover\:text-\[\#0F172A\]:hover {
+  color: var(--fl-ink) !important;
+}
+html[data-theme="dark"] input,
+html[data-theme="dark"] textarea,
+html[data-theme="dark"] select {
+  background-color: var(--fl-surface-subtle);
+  color: var(--fl-ink);
+  border-color: var(--fl-border-strong);
+}
+html[data-theme="dark"] .bg-\[\#FEF2F2\],
+html[data-theme="dark"] .bg-\[\#FEE2E2\] {
+  background-color: rgba(220, 38, 38, 0.16) !important;
+}
+html[data-theme="dark"] .bg-\[\#DCFCE7\],
+html[data-theme="dark"] .bg-\[\#F0FDF4\] {
+  background-color: rgba(22, 163, 74, 0.16) !important;
+}
+html[data-theme="dark"] .bg-\[\#FFFBEB\] {
+  background-color: rgba(217, 119, 6, 0.16) !important;
 }
 
 .tabular-nums {

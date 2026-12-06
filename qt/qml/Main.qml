@@ -12,10 +12,10 @@ ApplicationWindow {
     visible: true
     title: qsTr("FitLink")
 
-    Material.theme: Material.Light
-    Material.primary: "#2563EB"
-    Material.accent: "#2563EB"
-    Material.background: "#F5F7FA"
+    Material.theme: appController.effectiveDarkTheme ? Material.Dark : Material.Light
+    Material.primary: appController.themeAccent
+    Material.accent: appController.themeAccent
+    Material.background: appController.themeCanvas
 
     property int currentTab: 0
     readonly property bool isCompact: width < 768
@@ -29,6 +29,10 @@ ApplicationWindow {
 
     DeviceScanDialog {
         id: scanDialog
+    }
+
+    SettingsDialog {
+        id: settingsDialog
     }
 
     Connections {
@@ -56,14 +60,14 @@ ApplicationWindow {
             visible: !window.isCompact
             Layout.fillHeight: true
             Layout.preferredWidth: 240
-            color: "#FFFFFF"
+            color: appController.themeSurface
 
             Rectangle {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 width: 1
-                color: "#E2E8F0"
+                color: appController.themeBorder
             }
 
             ColumnLayout {
@@ -75,7 +79,7 @@ ApplicationWindow {
                     text: "FitLink"
                     font.pixelSize: 20
                     font.weight: Font.Bold
-                    color: "#0F172A"
+                    color: appController.themeTextPrimary
                     Layout.bottomMargin: 12
                     Layout.leftMargin: 8
                 }
@@ -92,7 +96,9 @@ ApplicationWindow {
                         onClicked: window.currentTab = index
                         background: Rectangle {
                             radius: 10
-                            color: window.currentTab === index ? "#EFF6FF" : (parent.hovered ? "#F8FAFC" : "transparent")
+                            color: window.currentTab === index
+                                   ? appController.themeAccentTonal
+                                   : (parent.hovered ? appController.themeSurfaceSubtle : "transparent")
                         }
                         contentItem: RowLayout {
                             spacing: 12
@@ -100,11 +106,11 @@ ApplicationWindow {
                             FitIcon {
                                 name: modelData.icon
                                 size: 19
-                                color: window.currentTab === index ? "#2563EB" : "#64748B"
+                                color: window.currentTab === index ? appController.themeAccent : appController.themeTextMuted
                             }
                             Label {
                                 text: modelData.label
-                                color: window.currentTab === index ? "#2563EB" : "#475569"
+                                color: window.currentTab === index ? appController.themeAccent : appController.themeTextSecondary
                                 font.pixelSize: 14
                                 font.weight: window.currentTab === index ? Font.DemiBold : Font.Medium
                                 verticalAlignment: Text.AlignVCenter
@@ -119,7 +125,7 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
-                    color: "#E2E8F0"
+                    color: appController.themeBorder
                 }
 
                 ColumnLayout {
@@ -132,7 +138,7 @@ ApplicationWindow {
                         text: appController.isConnected ? appController.deviceName : qsTr("No watch paired")
                         font.weight: Font.DemiBold
                         font.pixelSize: 13
-                        color: "#0F172A"
+                        color: appController.themeTextPrimary
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -147,7 +153,7 @@ ApplicationWindow {
                         font.pixelSize: 12
                         color: appController.isConnected
                                ? "#16A34A"
-                               : (appController.bluetoothAvailable ? "#64748B" : "#D97706")
+                               : (appController.bluetoothAvailable ? appController.themeTextMuted : "#D97706")
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -165,72 +171,83 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 60
-                color: "#FFFFFF"
+                color: appController.themeSurface
 
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: 1
-                    color: "#E2E8F0"
+                    color: appController.themeBorder
                 }
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 24
-                    anchors.rightMargin: 24
-                    spacing: 16
+                    anchors.leftMargin: window.isCompact ? 16 : 24
+                    anchors.rightMargin: window.isCompact ? 14 : 24
+                    spacing: window.isCompact ? 8 : 10
 
                     Label {
                         text: window.navItems[window.currentTab].label
-                        font.pixelSize: 18
+                        font.pixelSize: window.isCompact ? 17 : 18
                         font.weight: Font.DemiBold
-                        color: "#0F172A"
+                        color: appController.themeTextPrimary
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                     }
 
+                    // Quick Dark / Default Theme Toggle Icon Button
                     AbstractButton {
-                        id: connectActionBtn
+                        id: themeToggleBtn
                         padding: 0
-                        implicitHeight: 40
-                        implicitWidth: connectBtnRow.implicitWidth + 28
-                        onClicked: {
-                            if (appController.isConnected) {
-                                appController.disconnectDevice()
-                            } else {
-                                scanDialog.open()
-                                if (appController.bluetoothAvailable) {
-                                    appController.startScan()
-                                }
-                            }
-                        }
+                        hoverEnabled: true
+                        implicitWidth: 38
+                        implicitHeight: 38
+                        ToolTip.visible: hovered
+                        ToolTip.text: appController.effectiveDarkTheme ? qsTr("Switch to Default Light Theme") : qsTr("Switch to Dark Theme")
+                        onClicked: appController.toggleDarkTheme()
                         background: Rectangle {
                             radius: 10
-                            color: appController.isConnected
-                                   ? (connectActionBtn.pressed ? "#F1F5F9" : "#FFFFFF")
-                                   : (connectActionBtn.pressed ? "#1D4ED8" : "#2563EB")
-                            border.width: appController.isConnected ? 1 : 0
-                            border.color: "#CBD5E1"
+                            color: themeToggleBtn.pressed
+                                   ? appController.themeSurfaceMuted
+                                   : (themeToggleBtn.hovered ? appController.themeSurfaceSubtle : appController.themeSurface)
+                            border.width: 1
+                            border.color: appController.themeBorderStrong
                         }
                         contentItem: Item {
-                            Row {
-                                id: connectBtnRow
+                            FitIcon {
                                 anchors.centerIn: parent
-                                spacing: 7
-                                FitIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: "bluetooth"
-                                    size: 16
-                                    color: appController.isConnected ? "#475569" : "#FFFFFF"
-                                }
-                                Label {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: appController.isConnected ? qsTr("Disconnect") : qsTr("Connect Watch")
-                                    font.pixelSize: 13
-                                    font.weight: Font.DemiBold
-                                    color: appController.isConnected ? "#0F172A" : "#FFFFFF"
-                                }
+                                name: appController.effectiveDarkTheme ? "sun" : "moon"
+                                size: 17
+                                color: appController.themeTextSecondary
+                            }
+                        }
+                    }
+
+                    // Settings Icon Button (Appearance & About Modal)
+                    AbstractButton {
+                        id: settingsBtn
+                        padding: 0
+                        hoverEnabled: true
+                        implicitWidth: 38
+                        implicitHeight: 38
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("FitLink Settings")
+                        onClicked: settingsDialog.open()
+                        background: Rectangle {
+                            radius: 10
+                            color: settingsBtn.pressed
+                                   ? appController.themeSurfaceMuted
+                                   : (settingsBtn.hovered ? appController.themeSurfaceSubtle : appController.themeSurface)
+                            border.width: 1
+                            border.color: appController.themeBorderStrong
+                        }
+                        contentItem: Item {
+                            FitIcon {
+                                anchors.centerIn: parent
+                                name: "settings"
+                                size: 17
+                                color: appController.themeTextSecondary
                             }
                         }
                     }
@@ -242,14 +259,14 @@ ApplicationWindow {
                 visible: !appController.bluetoothAvailable
                 Layout.fillWidth: true
                 Layout.preferredHeight: btBannerRow.implicitHeight + 16
-                color: "#FFFBEB"
+                color: appController.effectiveDarkTheme ? "#2B2110" : "#FFFBEB"
 
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: 1
-                    color: "#FDE68A"
+                    color: appController.effectiveDarkTheme ? "#78350F" : "#FDE68A"
                 }
 
                 RowLayout {
@@ -264,7 +281,7 @@ ApplicationWindow {
                     Label {
                         text: appController.bluetoothStatusMessage
                         font.pixelSize: 13
-                        color: "#92400E"
+                        color: appController.effectiveDarkTheme ? "#FCD34D" : "#92400E"
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -285,6 +302,12 @@ ApplicationWindow {
 
                 OverviewView {
                     onOpenActivityRequested: window.currentTab = 1
+                    onOpenConnectRequested: {
+                        scanDialog.open()
+                        if (appController.bluetoothAvailable) {
+                            appController.startScan()
+                        }
+                    }
                 }
                 ActivityView {}
                 TimeSyncView {}
@@ -297,14 +320,14 @@ ApplicationWindow {
                 visible: window.isCompact
                 Layout.fillWidth: true
                 Layout.preferredHeight: 68
-                color: "#FFFFFF"
+                color: appController.themeSurface
 
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
                     height: 1
-                    color: "#E2E8F0"
+                    color: appController.themeBorder
                 }
 
                 RowLayout {
@@ -339,14 +362,14 @@ ApplicationWindow {
                                         height: 30
                                         radius: 15
                                         color: bottomTabBtn.isActive
-                                               ? "#EFF6FF"
-                                               : (bottomTabBtn.pressed ? "#F1F5F9" : "transparent")
+                                               ? appController.themeAccentTonal
+                                               : (bottomTabBtn.pressed ? appController.themeSurfaceMuted : "transparent")
 
                                         FitIcon {
                                             anchors.centerIn: parent
                                             name: modelData.icon
                                             size: 20
-                                            color: bottomTabBtn.isActive ? "#2563EB" : "#64748B"
+                                            color: bottomTabBtn.isActive ? appController.themeAccent : appController.themeTextMuted
                                         }
                                     }
 
@@ -355,7 +378,7 @@ ApplicationWindow {
                                         text: modelData.shortLabel
                                         font.pixelSize: 11
                                         font.weight: bottomTabBtn.isActive ? Font.DemiBold : Font.Medium
-                                        color: bottomTabBtn.isActive ? "#2563EB" : "#64748B"
+                                        color: bottomTabBtn.isActive ? appController.themeAccent : appController.themeTextMuted
                                     }
                                 }
                             }
@@ -378,7 +401,9 @@ ApplicationWindow {
         width: Math.min(parent.width - 32, Math.max(160, toastMetrics.width + 36))
         height: Math.max(44, toastLabel.implicitHeight + 20)
         radius: 10
-        color: isError ? "#DC2626" : "#0F172A"
+        color: isError ? "#DC2626" : (appController.effectiveDarkTheme ? "#1E293B" : "#0F172A")
+        border.width: appController.effectiveDarkTheme && !isError ? 1 : 0
+        border.color: appController.themeBorderStrong
         clip: true
 
         TextMetrics {

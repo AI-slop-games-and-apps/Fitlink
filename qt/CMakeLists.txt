@@ -61,6 +61,7 @@ set(FITLINK_QML_FILES
     qml/components/FitComboBox.qml
     qml/components/FitIcon.qml
     qml/components/FitSwitch.qml
+    qml/components/SettingsDialog.qml
     qml/views/OverviewView.qml
     qml/views/ActivityView.qml
     qml/views/TimeSyncView.qml

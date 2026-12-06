@@ -1,4 +1,4 @@
-import { BatteryCharging, BellRing, Clock, RefreshCw, Vibrate, Watch } from 'lucide-react';
+import { BatteryCharging, BellRing, Clock, RefreshCw, Unplug, Vibrate, Watch } from 'lucide-react';
 import { formatProtocolLabel, getPresetLabel, resolveProtocolVersion } from '../protocol/feeaCodec';
 import type { DistanceUnit, PacketLogEntry, ScheduledAlert, WatchAlertBanner, WatchRuntimeState } from '../types/fitlink';
 
@@ -26,6 +26,7 @@ interface OverviewViewProps {
   isVibrating: boolean;
   activeWatchBanner: WatchAlertBanner | null;
   onOpenConnect: () => void;
+  onDisconnect: () => void;
   onSyncTimeNow: () => void;
   onFindWatch: () => void;
   onRefreshBattery: () => void;
@@ -50,6 +51,7 @@ export function OverviewView({
   isVibrating,
   activeWatchBanner,
   onOpenConnect,
+  onDisconnect,
   onSyncTimeNow,
   onFindWatch,
   onRefreshBattery,
@@ -151,6 +153,14 @@ export function OverviewView({
               >
                 <Vibrate className="h-4 w-4 shrink-0" />
                 <span>{isVibrating ? 'Buzzing...' : 'Find Watch'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDisconnect}
+                className="col-span-2 inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#CBD5E1] bg-white px-3 text-sm font-medium text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] focus-visible:outline-2 focus-visible:outline-[#2563EB] whitespace-nowrap sm:col-span-1 sm:ml-auto sm:px-4"
+              >
+                <Unplug className="h-4 w-4 shrink-0" />
+                <span>Disconnect</span>
               </button>
             </div>
           ) : (

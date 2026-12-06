@@ -19,24 +19,24 @@ AbstractButton {
         radius: control.variant === "subtle" ? 8 : 10
         color: {
             if (control.variant === "primary") {
-                if (!control.enabled) return "#93C5FD"
-                if (control.pressed) return "#1D4ED8"
-                if (control.hovered) return "#1D4ED8"
-                return "#2563EB"
+                if (!control.enabled) return appController.themeAccent
+                if (control.pressed) return appController.themeAccentPressed
+                if (control.hovered) return appController.themeAccentPressed
+                return appController.themeAccent
             }
             if (control.variant === "subtle") {
-                if (control.pressed) return "#E2E8F0"
-                if (control.hovered) return "#F1F5F9"
+                if (control.pressed) return appController.themeSurfaceMuted
+                if (control.hovered) return appController.themeSurfaceSubtle
                 return "transparent"
             }
             // secondary
-            if (control.pressed) return "#F1F5F9"
-            if (control.hovered) return "#F8FAFC"
-            return "#FFFFFF"
+            if (control.pressed) return appController.themeSurfaceMuted
+            if (control.hovered) return appController.themeSurfaceSubtle
+            return appController.themeSurface
         }
         border.width: control.variant === "secondary" ? 1 : 0
-        border.color: "#CBD5E1"
-        opacity: (control.variant !== "primary" && !control.enabled) ? 0.45 : 1.0
+        border.color: appController.themeBorderStrong
+        opacity: !control.enabled ? 0.45 : 1.0
     }
 
     contentItem: Item {
@@ -44,7 +44,7 @@ AbstractButton {
             id: contentRow
             anchors.centerIn: parent
             spacing: control.iconName.length > 0 ? 6 : 0
-            opacity: (control.variant !== "primary" && !control.enabled) ? 0.45 : 1.0
+            opacity: !control.enabled ? 0.45 : 1.0
 
             FitIcon {
                 visible: control.iconName.length > 0
@@ -53,7 +53,7 @@ AbstractButton {
                 size: control.iconSize
                 color: control.variant === "primary"
                        ? "#FFFFFF"
-                       : (control.variant === "subtle" ? "#2563EB" : "#475569")
+                       : (control.variant === "subtle" ? appController.themeAccent : appController.themeTextSecondary)
             }
 
             Label {
@@ -63,7 +63,7 @@ AbstractButton {
                 font.weight: Font.DemiBold
                 color: control.variant === "primary"
                        ? "#FFFFFF"
-                       : (control.variant === "subtle" ? "#2563EB" : "#0F172A")
+                       : (control.variant === "subtle" ? appController.themeAccent : appController.themeTextPrimary)
             }
         }
     }

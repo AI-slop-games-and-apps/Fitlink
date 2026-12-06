@@ -1,10 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Bell, Bluetooth, Clock, Cpu, LayoutDashboard, Unplug } from 'lucide-react';
+import {
+  Activity,
+  Bell,
+  Clock,
+  Cpu,
+  LayoutDashboard,
+  Moon,
+  Settings,
+  Sun,
+} from 'lucide-react';
 import { ActivityView } from './components/ActivityView';
 import { ConnectDialog } from './components/ConnectDialog';
 import { DeviceProtocolView } from './components/DeviceProtocolView';
 import { NotificationsView } from './components/NotificationsView';
 import { OverviewView } from './components/OverviewView';
+import {
+  ACCENT_PALETTES,
+  SettingsDialog,
+  type AccentPaletteId,
+} from './components/SettingsDialog';
 import { TimeSyncView } from './components/TimeSyncView';
 import {
   FEEA_DEVICE_INFO_SUBCMD,
@@ -97,6 +111,9 @@ interface PersistedConfig {
   templates: NotificationTemplate[];
   scheduledAlerts: ScheduledAlert[];
   activityState: ActivityState;
+  useSystemPalette: boolean;
+  darkTheme: boolean;
+  accentPalette: AccentPaletteId;
 }
 
 function loadPersisted(): PersistedConfig {
@@ -161,6 +178,11 @@ function loadPersisted(): PersistedConfig {
               lastActivitySyncedAt: rawAct.lastActivitySyncedAt ?? null,
             }
           : DEFAULT_ACTIVITY_STATE,
+        useSystemPalette: parsed.useSystemPalette ?? false,
+        darkTheme: parsed.darkTheme ?? false,
+        accentPalette: ACCENT_PALETTES.some((p) => p.id === parsed.accentPalette)
+          ? (parsed.accentPalette as AccentPaletteId)
+          : 'cobalt',
       };
     }
   } catch {
@@ -179,6 +201,9 @@ function loadPersisted(): PersistedConfig {
     templates: DEFAULT_TEMPLATES,
     scheduledAlerts: [],
     activityState: DEFAULT_ACTIVITY_STATE,
+    useSystemPalette: false,
+    darkTheme: false,
+    accentPalette: 'cobalt',
   };
 }
 
@@ -283,8 +308,78 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [showAllBleDevices, setShowAllBleDevices] = useState(true);
+
+  const [useSystemPalette, setUseSystemPalette] = useState<boolean>(initial.useSystemPalette);
+  const [darkTheme, setDarkTheme] = useState<boolean>(initial.darkTheme);
+  const [accentPalette, setAccentPalette] = useState<AccentPaletteId>(initial.accentPalette);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const effectiveDarkTheme = useSystemPalette ? systemPrefersDark : darkTheme;
+
+  useEffect(() => {
+    const rootEl = document.documentElement;
+    rootEl.setAttribute('data-theme', effectiveDarkTheme ? 'dark' : 'light');
+
+    const chosen =
+      ACCENT_PALETTES.find((p) => p.id === accentPalette) ?? ACCENT_PALETTES[0];
+
+    if (useSystemPalette) {
+      // Probe browser CSS AccentColor if available; gracefully fall back to default cobalt
+      let sysAccent = ACCENT_PALETTES[0].accent;
+      try {
+        const probe = document.createElement('div');
+        probe.style.color = 'AccentColor';
+        document.body.appendChild(probe);
+        const computed = getComputedStyle(probe).color;
+        document.body.removeChild(probe);
+        if (computed && computed.startsWith('rgb') && computed !== 'rgb(0, 0, 0)') {
+          sysAccent = computed;
+        }
+      } catch {
+        // Fallback to cobalt
+      }
+      rootEl.style.setProperty('--fl-accent', sysAccent);
+      rootEl.style.setProperty('--fl-accent-hover', sysAccent);
+      rootEl.style.setProperty(
+        '--fl-accent-tonal',
+        effectiveDarkTheme
+          ? `color-mix(in srgb, ${sysAccent} 22%, transparent)`
+          : `color-mix(in srgb, ${sysAccent} 12%, white)`
+      );
+      rootEl.style.setProperty(
+        '--fl-accent-border',
+        effectiveDarkTheme
+          ? `color-mix(in srgb, ${sysAccent} 45%, transparent)`
+          : `color-mix(in srgb, ${sysAccent} 35%, white)`
+      );
+    } else {
+      rootEl.style.setProperty('--fl-accent', chosen.accent);
+      rootEl.style.setProperty('--fl-accent-hover', chosen.hover);
+      rootEl.style.setProperty(
+        '--fl-accent-tonal',
+        effectiveDarkTheme ? chosen.tonalDark : chosen.tonalLight
+      );
+      rootEl.style.setProperty(
+        '--fl-accent-border',
+        effectiveDarkTheme ? chosen.borderDark : chosen.borderLight
+      );
+    }
+  }, [accentPalette, effectiveDarkTheme, useSystemPalette]);
 
   const [watch, setWatch] = useState<WatchRuntimeState>({
     isConnected: false,
@@ -378,6 +473,9 @@ export default function App() {
       templates,
       scheduledAlerts,
       activityState,
+      useSystemPalette,
+      darkTheme,
+      accentPalette,
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -397,6 +495,9 @@ export default function App() {
     templates,
     scheduledAlerts,
     activityState,
+    useSystemPalette,
+    darkTheme,
+    accentPalette,
   ]);
 
   const appendLog = useCallback(
@@ -1355,26 +1456,29 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            {watch.isConnected ? (
-              <button
-                type="button"
-                onClick={handleDisconnect}
-                className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#CBD5E1] bg-white px-4 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#2563EB] whitespace-nowrap shrink-0"
-              >
-                <Unplug className="h-4 w-4" />
-                <span>Disconnect</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConnectDialogOpen(true)}
-                className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-sm font-medium text-white transition-colors hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] whitespace-nowrap shrink-0"
-              >
-                <Bluetooth className="h-4 w-4" />
-                <span>Connect Watch</span>
-              </button>
-            )}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setUseSystemPalette(false);
+                setDarkTheme(!effectiveDarkTheme);
+              }}
+              aria-label={effectiveDarkTheme ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={effectiveDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#CBD5E1] bg-white text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] focus-visible:outline-2 focus-visible:outline-[#2563EB] shrink-0"
+            >
+              {effectiveDarkTheme ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsDialogOpen(true)}
+              aria-label="Open FitLink Settings"
+              title="Settings"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#CBD5E1] bg-white text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] focus-visible:outline-2 focus-visible:outline-[#2563EB] shrink-0"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
           </div>
         </header>
 
@@ -1397,6 +1501,7 @@ export default function App() {
               isVibrating={isVibrating}
               activeWatchBanner={activeWatchBanner}
               onOpenConnect={() => setConnectDialogOpen(true)}
+              onDisconnect={handleDisconnect}
               onSyncTimeNow={() => void handleSyncTime()}
               onFindWatch={() => void handleFindWatch()}
               onRefreshBattery={() => void handleRefreshBattery()}
@@ -1602,6 +1707,24 @@ export default function App() {
         onClose={() => setConnectDialogOpen(false)}
         onPairWebBluetooth={() => void handlePairWebBluetooth()}
         onPairVirtual={(variant) => void handlePairVirtual(variant)}
+      />
+
+      <SettingsDialog
+        open={settingsDialogOpen}
+        useSystemPalette={useSystemPalette}
+        darkTheme={darkTheme}
+        effectiveDarkTheme={effectiveDarkTheme}
+        accentPalette={accentPalette}
+        onClose={() => setSettingsDialogOpen(false)}
+        onToggleSystemPalette={setUseSystemPalette}
+        onSelectAccentPalette={(id) => {
+          setUseSystemPalette(false);
+          setAccentPalette(id);
+        }}
+        onToggleDarkTheme={(enabled) => {
+          setUseSystemPalette(false);
+          setDarkTheme(enabled);
+        }}
       />
 
       {toast && (

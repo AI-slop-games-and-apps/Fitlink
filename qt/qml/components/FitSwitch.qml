@@ -22,7 +22,7 @@ AbstractButton {
             height: 22
             radius: 11
             anchors.verticalCenter: parent.verticalCenter
-            color: control.checked ? "#2563EB" : "#CBD5E1"
+            color: control.checked ? appController.themeAccent : appController.themeBorderStrong
             opacity: control.enabled ? 1.0 : 0.45
 
             Behavior on color {
@@ -52,7 +52,7 @@ AbstractButton {
             anchors.verticalCenter: parent.verticalCenter
             text: control.text
             font.pixelSize: 13
-            color: "#0F172A"
+            color: appController.themeTextPrimary
             opacity: control.enabled ? 1.0 : 0.5
         }
     }

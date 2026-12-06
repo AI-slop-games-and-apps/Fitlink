@@ -13,9 +13,9 @@ ComboBox {
     background: Rectangle {
         implicitHeight: 40
         radius: 10
-        color: control.enabled ? "#FFFFFF" : "#F8FAFC"
+        color: control.enabled ? appController.themeSurface : appController.themeSurfaceSubtle
         border.width: 1
-        border.color: (control.activeFocus || control.popup.visible) ? "#2563EB" : "#CBD5E1"
+        border.color: (control.activeFocus || control.popup.visible) ? appController.themeAccent : appController.themeBorderStrong
     }
 
     indicator: FitIcon {
@@ -23,7 +23,7 @@ ComboBox {
         y: (control.height - height) / 2
         name: "chevronDown"
         size: 16
-        color: "#64748B"
+        color: appController.themeTextMuted
     }
 
     contentItem: Label {
@@ -32,7 +32,7 @@ ComboBox {
         text: control.displayText
         font.pixelSize: 13
         font.weight: Font.Medium
-        color: control.enabled ? "#0F172A" : "#94A3B8"
+        color: control.enabled ? appController.themeTextPrimary : appController.themeTextMuted
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
@@ -52,7 +52,7 @@ ComboBox {
             text: control.textAt(itemDel.index)
             font.pixelSize: 13
             font.weight: control.currentIndex === itemDel.index ? Font.DemiBold : Font.Normal
-            color: control.currentIndex === itemDel.index ? "#2563EB" : "#0F172A"
+            color: control.currentIndex === itemDel.index ? appController.themeAccent : appController.themeTextPrimary
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
         }
@@ -60,8 +60,8 @@ ComboBox {
         background: Rectangle {
             radius: 6
             color: control.currentIndex === itemDel.index
-                   ? "#EFF6FF"
-                   : (itemDel.hovered || itemDel.highlighted ? "#F1F5F9" : "transparent")
+                   ? appController.themeAccentTonal
+                   : (itemDel.hovered || itemDel.highlighted ? appController.themeSurfaceMuted : "transparent")
         }
     }
 
@@ -73,8 +73,8 @@ ComboBox {
 
         background: Rectangle {
             radius: 10
-            color: "#FFFFFF"
-            border.color: "#CBD5E1"
+            color: appController.themeSurface
+            border.color: appController.themeBorderStrong
             border.width: 1
         }
 

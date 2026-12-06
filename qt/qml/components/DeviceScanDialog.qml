@@ -69,8 +69,8 @@ Dialog {
                 width: ListView.view.width
                 height: 64
                 radius: 10
-                color: "#FFFFFF"
-                border.color: "#E2E8F0"
+                color: appController.themeSurfaceSubtle
+                border.color: appController.themeBorder
                 border.width: 1
 
                 RowLayout {
@@ -84,14 +84,14 @@ Dialog {
                         Label {
                             text: modelData.name
                             font.weight: Font.DemiBold
-                            color: "#0F172A"
+                            color: appController.themeTextPrimary
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
                         Label {
                             text: qsTr("%1 · %2 dBm").arg(modelData.id).arg(modelData.rssi)
                             font.pixelSize: 12
-                            color: "#64748B"
+                            color: appController.themeTextMuted
                         }
                     }
 
@@ -116,7 +116,9 @@ Dialog {
                       ? qsTr("No compatible watches found yet.\nWake your watch screen and tap Rescan.")
                       : appController.bluetoothStatusMessage
                 horizontalAlignment: Text.AlignHCenter
-                color: appController.bluetoothAvailable ? "#64748B" : "#92400E"
+                color: appController.bluetoothAvailable
+                       ? appController.themeTextMuted
+                       : (appController.effectiveDarkTheme ? "#FCD34D" : "#92400E")
             }
         }
     }
