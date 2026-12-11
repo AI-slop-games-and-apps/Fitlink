@@ -7,20 +7,24 @@
 #include <QQmlError>
 #include <QQuickStyle>
 
-int main(int argc, char *argv[]) {
-    qputenv("QT_QUICK_CONTROLS_STYLE", "Material");
-    QQuickStyle::setStyle(QStringLiteral("Material"));
+#include "theme/ThemeManager.h"
 
+int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("FitLink"));
     app.setOrganizationDomain(QStringLiteral("fitlink.org"));
     app.setApplicationName(QStringLiteral("FitLink"));
     app.setApplicationVersion(QStringLiteral("1.0.0"));
 
+    // Pick the Qt Quick Controls style (Cutie / KDE / Material ...) before any QML is loaded.
+    fitlink::ThemeManager themeManager;
+    themeManager.applyStyle();
+
     fitlink::AppController controller;
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("appController"), &controller);
+    engine.rootContext()->setContextProperty(QStringLiteral("themeManager"), &themeManager);
 
     QObject::connect(
         &engine,

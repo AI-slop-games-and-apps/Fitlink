@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 ScrollView {
@@ -29,8 +28,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: clockCol.implicitHeight + 40
             radius: 14
-            color: appController.themeSurface
-            border.color: appController.themeBorder
+            color: themeManager.surfaceColor
+            border.color: themeManager.borderColor
             border.width: 1
 
             ColumnLayout {
@@ -42,20 +41,20 @@ ScrollView {
                 Label {
                     text: qsTr("System Clock")
                     font.pixelSize: 13
-                    color: appController.themeTextMuted
+                    color: themeManager.textMutedColor
                 }
 
                 Label {
                     text: Qt.formatTime(root.currentNow, appController.use24Hour ? "HH:mm:ss" : "hh:mm:ss AP")
                     font.pixelSize: 40
                     font.weight: Font.Bold
-                    color: appController.themeTextPrimary
+                    color: themeManager.textPrimaryColor
                 }
 
                 Label {
                     text: Qt.formatDate(root.currentNow, "dddd, MMMM d, yyyy") + " · " + qsTr("Last synced: %1").arg(appController.lastSyncedTime)
                     font.pixelSize: 13
-                    color: appController.themeTextSecondary
+                    color: themeManager.textSecondaryColor
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -78,8 +77,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: prefCol.implicitHeight + 40
             radius: 14
-            color: appController.themeSurface
-            border.color: appController.themeBorder
+            color: themeManager.surfaceColor
+            border.color: themeManager.borderColor
             border.width: 1
 
             ColumnLayout {
@@ -92,7 +91,7 @@ ScrollView {
                     text: qsTr("Clock Preferences")
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
-                    color: appController.themeTextPrimary
+                    color: themeManager.textPrimaryColor
                 }
 
                 RowLayout {
@@ -106,14 +105,14 @@ ScrollView {
                             text: qsTr("24-Hour Time Format")
                             font.pixelSize: 13
                             font.weight: Font.Medium
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
                         Label {
                             text: qsTr("Sends FEEA command 0x27 immediately when connected")
                             font.pixelSize: 12
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -125,7 +124,7 @@ ScrollView {
                     }
                 }
 
-                Rectangle { Layout.fillWidth: true; height: 1; color: appController.themeBorder }
+                Rectangle { Layout.fillWidth: true; height: 1; color: themeManager.borderColor }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -138,14 +137,14 @@ ScrollView {
                             text: qsTr("Auto-Sync on Connect")
                             font.pixelSize: 13
                             font.weight: Font.Medium
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
                         Label {
                             text: qsTr("Automatically pushes local time whenever the watch reconnects")
                             font.pixelSize: 12
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -164,8 +163,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: customCol.implicitHeight + 40
             radius: 14
-            color: appController.themeSurface
-            border.color: appController.themeBorder
+            color: themeManager.surfaceColor
+            border.color: themeManager.borderColor
             border.width: 1
 
             ColumnLayout {
@@ -178,7 +177,7 @@ ScrollView {
                     text: qsTr("Custom Time & Timezone Override")
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
-                    color: appController.themeTextPrimary
+                    color: themeManager.textPrimaryColor
                 }
 
                 GridLayout {

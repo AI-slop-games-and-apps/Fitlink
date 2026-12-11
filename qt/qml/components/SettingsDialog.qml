@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Popup {
@@ -27,6 +26,29 @@ Popup {
         { id: "sage",   label: qsTr("Pine Sage"),   swatch: "#15803D" },
         { id: "indigo", label: qsTr("Slate Indigo"), swatch: "#4F46E5" }
     ]
+
+    function styleLabel(name) {
+        switch (name) {
+        case "org.kde.desktop": return qsTr("KDE (Breeze)");
+        case "Cutie": return qsTr("Cutie");
+        case "Material": return qsTr("Material");
+        case "Fusion": return qsTr("Fusion");
+        case "Basic": return qsTr("Basic");
+        default: return name;
+        }
+    }
+
+    function desktopLabel(de) {
+        switch (de) {
+        case "cutie": return qsTr("Cutie");
+        case "kde": return qsTr("KDE Plasma");
+        case "gtk": return qsTr("GNOME / GTK");
+        case "android": return qsTr("Android");
+        case "windows": return qsTr("Windows");
+        case "macos": return qsTr("macOS");
+        default: return qsTr("Other");
+        }
+    }
 
     readonly property var aboutItems: [
         {
@@ -57,8 +79,8 @@ Popup {
 
     background: Rectangle {
         radius: 24
-        color: appController.themeSurface
-        border.color: appController.themeBorder
+        color: themeManager.surfaceColor
+        border.color: themeManager.borderColor
         border.width: 1
     }
 
@@ -76,7 +98,7 @@ Popup {
                 width: 40
                 height: 4
                 radius: 2
-                color: appController.themeBorderStrong
+                color: themeManager.borderStrongColor
             }
         }
 
@@ -98,14 +120,14 @@ Popup {
                     text: qsTr("FitLink Settings")
                     font.pixelSize: 20
                     font.weight: Font.Bold
-                    color: appController.themeTextPrimary
+                    color: themeManager.textPrimaryColor
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }
                 Label {
                     text: qsTr("Customize appearance, protocol overview, and license")
                     font.pixelSize: 12
-                    color: appController.themeTextMuted
+                    color: themeManager.textMutedColor
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -122,15 +144,15 @@ Popup {
                 background: Rectangle {
                     radius: 17
                     color: closeBtn.pressed
-                           ? appController.themeSurfaceMuted
-                           : (closeBtn.hovered ? appController.themeSurfaceSubtle : "transparent")
+                           ? themeManager.surfaceMutedColor
+                           : (closeBtn.hovered ? themeManager.surfaceSubtleColor : "transparent")
                 }
                 contentItem: Item {
                     FitIcon {
                         anchors.centerIn: parent
                         name: "close"
                         size: 18
-                        color: appController.themeTextMuted
+                        color: themeManager.textMutedColor
                     }
                 }
             }
@@ -147,8 +169,8 @@ Popup {
             Rectangle {
                 anchors.fill: parent
                 radius: 22
-                color: appController.themeSurfaceSubtle
-                border.color: appController.themeBorderStrong
+                color: themeManager.surfaceSubtleColor
+                border.color: themeManager.borderStrongColor
                 border.width: 1
 
                 RowLayout {
@@ -176,14 +198,14 @@ Popup {
 
                             background: Rectangle {
                                 radius: 18
-                                color: segTabBtn.isSelected ? appController.themeAccentTonal : "transparent"
+                                color: segTabBtn.isSelected ? themeManager.accentTonalColor : "transparent"
                             }
 
                             contentItem: Label {
                                 text: segTabBtn.modelData
                                 font.pixelSize: 13
                                 font.weight: Font.DemiBold
-                                color: segTabBtn.isSelected ? appController.themeAccent : appController.themeTextSecondary
+                                color: segTabBtn.isSelected ? themeManager.accentColor : themeManager.textSecondaryColor
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                             }
@@ -224,8 +246,8 @@ Popup {
                         width: parent.width
                         height: Math.max(68, sysPaletteRow.implicitHeight + 28)
                         radius: 16
-                        color: appController.themeSurfaceSubtle
-                        border.color: appController.themeBorder
+                        color: themeManager.surfaceSubtleColor
+                        border.color: themeManager.borderColor
                         border.width: 1
 
                         RowLayout {
@@ -245,22 +267,22 @@ Popup {
                                     text: qsTr("Follow System Theme & Accent")
                                     font.pixelSize: 14
                                     font.weight: Font.DemiBold
-                                    color: appController.themeTextPrimary
+                                    color: themeManager.textPrimaryColor
                                     wrapMode: Text.WordWrap
                                 }
                                 Label {
                                     width: parent.width
                                     text: qsTr("Uses Debian (xdg-desktop-portal) or Android (Material You) theme & accent palette")
                                     font.pixelSize: 12
-                                    color: appController.themeTextMuted
+                                    color: themeManager.textMutedColor
                                     wrapMode: Text.WordWrap
                                 }
                             }
 
                             FitSwitch {
                                 Layout.alignment: Qt.AlignVCenter
-                                checked: appController.useSystemPalette
-                                onToggled: appController.useSystemPalette = checked
+                                checked: themeManager.useSystemPalette
+                                onToggled: themeManager.useSystemPalette = checked
                             }
                         }
                     }
@@ -275,7 +297,7 @@ Popup {
                             text: qsTr("Color Palette")
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                         }
 
                         Grid {
@@ -290,20 +312,20 @@ Popup {
                                 delegate: Rectangle {
                                     id: swatchChip
                                     required property var modelData
-                                    readonly property bool isSelected: !appController.useSystemPalette
-                                                                       && appController.colorPaletteId === modelData.id
+                                    readonly property bool isSelected: !themeManager.useSystemPalette
+                                                                       && themeManager.colorPaletteId === modelData.id
 
                                     width: Math.max(0, Math.floor((paletteGrid.width - paletteGrid.columnSpacing) / 2))
                                     height: 46
                                     radius: 14
                                     color: swatchChip.isSelected
-                                           ? appController.themeAccentTonal
+                                           ? themeManager.accentTonalColor
                                            : (swatchMouse.pressed || swatchMouse.containsMouse
-                                              ? appController.themeSurfaceMuted
-                                              : appController.themeSurfaceSubtle)
+                                              ? themeManager.surfaceMutedColor
+                                              : themeManager.surfaceSubtleColor)
                                     border.color: swatchChip.isSelected
-                                                  ? appController.themeAccentBorder
-                                                  : appController.themeBorder
+                                                  ? themeManager.accentBorderColor
+                                                  : themeManager.borderColor
                                     border.width: 1
 
                                     MouseArea {
@@ -311,7 +333,7 @@ Popup {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: appController.colorPaletteId = swatchChip.modelData.id
+                                        onClicked: themeManager.colorPaletteId = swatchChip.modelData.id
                                     }
 
                                     RowLayout {
@@ -334,8 +356,8 @@ Popup {
                                             font.pixelSize: 13
                                             font.weight: swatchChip.isSelected ? Font.DemiBold : Font.Medium
                                             color: swatchChip.isSelected
-                                                   ? appController.themeTextPrimary
-                                                   : appController.themeTextSecondary
+                                                   ? themeManager.textPrimaryColor
+                                                   : themeManager.textSecondaryColor
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }
@@ -350,8 +372,8 @@ Popup {
                         width: parent.width
                         height: Math.max(68, darkThemeRow.implicitHeight + 28)
                         radius: 16
-                        color: appController.themeSurfaceSubtle
-                        border.color: appController.themeBorder
+                        color: themeManager.surfaceSubtleColor
+                        border.color: themeManager.borderColor
                         border.width: 1
 
                         RowLayout {
@@ -371,25 +393,127 @@ Popup {
                                     text: qsTr("Dark Theme")
                                     font.pixelSize: 14
                                     font.weight: Font.DemiBold
-                                    color: appController.themeTextPrimary
+                                    color: themeManager.textPrimaryColor
                                     wrapMode: Text.WordWrap
                                 }
                                 Label {
                                     width: parent.width
-                                    text: appController.useSystemPalette
+                                    text: themeManager.useSystemPalette
                                           ? qsTr("Following system (%1) — toggle to override")
-                                                .arg(appController.effectiveDarkTheme ? qsTr("Dark") : qsTr("Light"))
+                                                .arg(themeManager.effectiveDarkMode ? qsTr("Dark") : qsTr("Light"))
                                           : qsTr("Switch between light and dark surface appearance")
                                     font.pixelSize: 12
-                                    color: appController.themeTextMuted
+                                    color: themeManager.textMutedColor
                                     wrapMode: Text.WordWrap
                                 }
                             }
 
                             FitSwitch {
                                 Layout.alignment: Qt.AlignVCenter
-                                checked: appController.effectiveDarkTheme
-                                onToggled: appController.darkTheme = checked
+                                checked: themeManager.effectiveDarkMode
+                                onToggled: themeManager.darkMode = checked
+                            }
+                        }
+                    }
+
+                    // Interface Style (Qt Quick Controls style): detection, override and Material switch
+                    Rectangle {
+                        width: parent.width
+                        height: styleCol.implicitHeight + 28
+                        radius: 16
+                        color: themeManager.surfaceSubtleColor
+                        border.color: themeManager.borderColor
+                        border.width: 1
+
+                        Column {
+                            id: styleCol
+                            x: 14
+                            y: 14
+                            width: Math.max(0, parent.width - 28)
+                            spacing: 12
+
+                            Column {
+                                width: parent.width
+                                spacing: 3
+
+                                Label {
+                                    width: parent.width
+                                    text: qsTr("Interface Style")
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                    color: themeManager.textPrimaryColor
+                                    wrapMode: Text.WordWrap
+                                }
+                                Label {
+                                    width: parent.width
+                                    text: qsTr("Detected desktop: %1 · Active style: %2")
+                                          .arg(root.desktopLabel(themeManager.desktopEnvironment))
+                                          .arg(root.styleLabel(themeManager.activeStyle))
+                                    font.pixelSize: 12
+                                    color: themeManager.textMutedColor
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            FitComboBox {
+                                id: styleCombo
+                                width: parent.width
+                                enabled: !themeManager.forceMaterial
+                                textRole: "label"
+                                valueRole: "value"
+                                model: {
+                                    var m = [{ label: qsTr("Automatic (follow desktop)"), value: "auto" }];
+                                    var s = themeManager.availableStyles;
+                                    for (var i = 0; i < s.length; ++i) {
+                                        m.push({ label: root.styleLabel(s[i]), value: s[i] });
+                                    }
+                                    return m;
+                                }
+                                currentIndex: Math.max(0, indexOfValue(themeManager.styleOverride))
+                                onActivated: themeManager.styleOverride = currentValue
+                            }
+
+                            RowLayout {
+                                width: parent.width
+                                spacing: 12
+
+                                Column {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    spacing: 3
+
+                                    Label {
+                                        width: parent.width
+                                        text: qsTr("Force Material Theme")
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                        color: themeManager.textPrimaryColor
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Label {
+                                        width: parent.width
+                                        text: qsTr("Always use the Material style, ignoring the desktop and the choice above")
+                                        font.pixelSize: 12
+                                        color: themeManager.textMutedColor
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+
+                                FitSwitch {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    checked: themeManager.forceMaterial
+                                    onToggled: themeManager.forceMaterial = checked
+                                }
+                            }
+
+                            Label {
+                                width: parent.width
+                                visible: themeManager.restartRequired
+                                text: qsTr("Restart FitLink to apply the new style.")
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                color: themeManager.accentColor
+                                wrapMode: Text.WordWrap
                             }
                         }
                     }
@@ -401,8 +525,8 @@ Popup {
                     width: parent.width
                     height: aboutRowsCol.height
                     radius: 16
-                    color: appController.themeSurfaceSubtle
-                    border.color: appController.themeBorder
+                    color: themeManager.surfaceSubtleColor
+                    border.color: themeManager.borderColor
                     border.width: 1
                     clip: true
 
@@ -423,14 +547,14 @@ Popup {
                                     visible: index > 0
                                     width: parent.width
                                     height: 1
-                                    color: appController.themeBorder
+                                    color: themeManager.borderColor
                                 }
 
                                 Rectangle {
                                     width: parent.width
                                     height: Math.max(64, aboutRowTextCol.height + 28)
                                     color: aboutRowMouse.pressed || aboutRowMouse.containsMouse
-                                           ? appController.themeSurfaceMuted
+                                           ? themeManager.surfaceMutedColor
                                            : "transparent"
 
                                     MouseArea {
@@ -456,7 +580,7 @@ Popup {
                                             text: modelData.title
                                             font.pixelSize: 14
                                             font.weight: Font.DemiBold
-                                            color: appController.themeTextPrimary
+                                            color: themeManager.textPrimaryColor
                                             elide: Text.ElideRight
                                         }
 
@@ -464,7 +588,7 @@ Popup {
                                             width: parent.width
                                             text: modelData.subtitle
                                             font.pixelSize: 12
-                                            color: appController.themeTextMuted
+                                            color: themeManager.textMutedColor
                                             wrapMode: Text.WordWrap
                                         }
                                     }
@@ -475,7 +599,7 @@ Popup {
                                         anchors.verticalCenter: parent.verticalCenter
                                         name: "chevronRight"
                                         size: 16
-                                        color: appController.themeTextMuted
+                                        color: themeManager.textMutedColor
                                     }
                                 }
                             }
@@ -489,8 +613,8 @@ Popup {
                     width: parent.width
                     height: detailCol.height + 32
                     radius: 16
-                    color: appController.themeSurfaceSubtle
-                    border.color: appController.themeBorder
+                    color: themeManager.surfaceSubtleColor
+                    border.color: themeManager.borderColor
                     border.width: 1
 
                     Column {
@@ -522,14 +646,14 @@ Popup {
                                     anchors.verticalCenter: parent.verticalCenter
                                     name: "chevronLeft"
                                     size: 15
-                                    color: appController.themeAccent
+                                    color: themeManager.accentColor
                                 }
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: qsTr("Back to About")
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
-                                    color: appController.themeAccent
+                                    color: themeManager.accentColor
                                 }
                             }
                         }
@@ -543,7 +667,7 @@ Popup {
                                      : qsTr("GNU General Public License v3.0 (GPLv3)"))
                             font.pixelSize: 14
                             font.weight: Font.Bold
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                             wrapMode: Text.WordWrap
                         }
 
@@ -555,7 +679,7 @@ Popup {
                                      ? qsTr("FitLink is an independent, local-first smartwatch companion for BLE 0xFEEA wearables. It syncs time, forwards notifications, monitors daily steps and distance, and triggers on-demand vitals readings.\n\nBuilt with Web Bluetooth for browsers and native Qt 6 / QML (C++17) for Debian/Droidian Linux (BlueZ) and Android (BluetoothGatt). All data stays locally on your device with zero cloud accounts or telemetry.")
                                      : qsTr("FitLink is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\nThis program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details."))
                             font.pixelSize: 12
-                            color: appController.themeTextSecondary
+                            color: themeManager.textSecondaryColor
                             wrapMode: Text.WordWrap
                             lineHeight: 1.35
                         }

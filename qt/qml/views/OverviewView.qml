@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 ScrollView {
@@ -23,8 +22,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: summaryCol.implicitHeight + 40
             radius: 14
-            color: appController.themeSurface
-            border.color: appController.themeBorder
+            color: themeManager.surfaceColor
+            border.color: themeManager.borderColor
             border.width: 1
 
             ColumnLayout {
@@ -44,7 +43,7 @@ ScrollView {
                             text: appController.isConnected ? appController.deviceName : qsTr("No Watch Connected")
                             font.pixelSize: 24
                             font.weight: Font.Bold
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -56,7 +55,7 @@ ScrollView {
                                         .arg(appController.deviceAddress)
                                   : qsTr("Pair a 0xFEEA BLE watch to sync time and push alerts.")
                             font.pixelSize: 13
-                            color: appController.isConnected ? "#16A34A" : appController.themeTextMuted
+                            color: appController.isConnected ? "#16A34A" : themeManager.textMutedColor
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -69,7 +68,7 @@ ScrollView {
                             text: appController.batteryLevel >= 0 ? appController.batteryLevel + "%" : "--%"
                             font.pixelSize: 28
                             font.weight: Font.Bold
-                            color: appController.batteryLevel >= 0 && appController.batteryLevel <= 20 ? "#D97706" : appController.themeTextPrimary
+                            color: appController.batteryLevel >= 0 && appController.batteryLevel <= 20 ? "#D97706" : themeManager.textPrimaryColor
                             Layout.alignment: Qt.AlignRight
                         }
                         RowLayout {
@@ -78,7 +77,7 @@ ScrollView {
                             Label {
                                 text: qsTr("Battery")
                                 font.pixelSize: 12
-                                color: appController.themeTextMuted
+                                color: themeManager.textMutedColor
                             }
                             AbstractButton {
                                 id: refreshBattBtn
@@ -89,14 +88,14 @@ ScrollView {
                                 onClicked: appController.refreshBattery()
                                 background: Rectangle {
                                     radius: 6
-                                    color: refreshBattBtn.pressed ? appController.themeSurfaceMuted : (refreshBattBtn.hovered ? appController.themeSurfaceSubtle : "transparent")
+                                    color: refreshBattBtn.pressed ? themeManager.surfaceMutedColor : (refreshBattBtn.hovered ? themeManager.surfaceSubtleColor : "transparent")
                                 }
                                 contentItem: Item {
                                     FitIcon {
                                         anchors.centerIn: parent
                                         name: "refresh"
                                         size: 12
-                                        color: appController.themeTextMuted
+                                        color: themeManager.textMutedColor
                                     }
                                 }
                             }
@@ -107,7 +106,7 @@ ScrollView {
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
-                    color: appController.themeBorder
+                    color: themeManager.borderColor
                 }
 
                 // Disconnected state: Connect Watch CTA
@@ -137,7 +136,7 @@ ScrollView {
                         onClicked: appController.syncTimeNow()
                         background: Rectangle {
                             radius: 10
-                            color: syncTimeBtn.pressed ? appController.themeAccentPressed : appController.themeAccent
+                            color: syncTimeBtn.pressed ? themeManager.accentPressedColor : themeManager.accentColor
                         }
                         contentItem: Item {
                             Row {
@@ -165,22 +164,22 @@ ScrollView {
                         onClicked: appController.triggerFindWatch()
                         background: Rectangle {
                             radius: 10
-                            color: findWatchBtn.pressed ? appController.themeSurfaceMuted : appController.themeSurfaceSubtle
+                            color: findWatchBtn.pressed ? themeManager.surfaceMutedColor : themeManager.surfaceSubtleColor
                             border.width: 1
-                            border.color: appController.themeBorder
+                            border.color: themeManager.borderColor
                         }
                         contentItem: Item {
                             Row {
                                 id: findWatchRow
                                 anchors.centerIn: parent
                                 spacing: 7
-                                FitIcon { anchors.verticalCenter: parent.verticalCenter; name: "find"; size: 16; color: appController.themeTextPrimary }
+                                FitIcon { anchors.verticalCenter: parent.verticalCenter; name: "find"; size: 16; color: themeManager.textPrimaryColor }
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: qsTr("Find Watch")
                                     font.pixelSize: 13
                                     font.weight: Font.DemiBold
-                                    color: appController.themeTextPrimary
+                                    color: themeManager.textPrimaryColor
                                 }
                             }
                         }
@@ -216,8 +215,8 @@ ScrollView {
                 Layout.preferredWidth: 1
                 implicitHeight: 112
                 radius: 14
-                color: appController.themeSurface
-                border.color: appController.themeBorder
+                color: themeManager.surfaceColor
+                border.color: themeManager.borderColor
                 border.width: 1
 
                 MouseArea {
@@ -234,11 +233,11 @@ ScrollView {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
-                        FitIcon { name: "activity"; size: 15; color: appController.themeAccent }
+                        FitIcon { name: "activity"; size: 15; color: themeManager.accentColor }
                         Label {
                             text: qsTr("Today's Activity")
                             font.pixelSize: 12
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                             Layout.fillWidth: true
                         }
                         AbstractButton {
@@ -250,7 +249,7 @@ ScrollView {
                             onClicked: appController.refreshActivity()
                             background: Rectangle {
                                 radius: 6
-                                color: refreshActivityBtn.pressed ? appController.themeSurfaceMuted : (refreshActivityBtn.hovered ? appController.themeSurfaceSubtle : "transparent")
+                                color: refreshActivityBtn.pressed ? themeManager.surfaceMutedColor : (refreshActivityBtn.hovered ? themeManager.surfaceSubtleColor : "transparent")
                                 opacity: refreshActivityBtn.enabled ? 1.0 : 0.4
                             }
                             contentItem: Item {
@@ -258,7 +257,7 @@ ScrollView {
                                     anchors.centerIn: parent
                                     name: "refresh"
                                     size: 13
-                                    color: appController.themeTextMuted
+                                    color: themeManager.textMutedColor
                                 }
                             }
                         }
@@ -272,7 +271,7 @@ ScrollView {
                                  : "-- " + appController.distanceUnit)
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
-                        color: appController.themeTextPrimary
+                        color: themeManager.textPrimaryColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -280,7 +279,7 @@ ScrollView {
                     Label {
                         text: qsTr("Daily goal: %1").arg(appController.formatDistanceWithUnit(appController.dailyDistanceGoalMeters))
                         font.pixelSize: 12
-                        color: appController.themeTextMuted
+                        color: themeManager.textMutedColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -311,8 +310,8 @@ ScrollView {
                 Layout.fillWidth: true
                 implicitHeight: 112
                 radius: 14
-                color: appController.themeSurface
-                border.color: appController.themeBorder
+                color: themeManager.surfaceColor
+                border.color: themeManager.borderColor
                 border.width: 1
 
                 ColumnLayout {
@@ -321,14 +320,14 @@ ScrollView {
                     spacing: 6
                     RowLayout {
                         spacing: 6
-                        FitIcon { name: "time"; size: 15; color: appController.themeAccent }
-                        Label { text: qsTr("Last Time Sync"); font.pixelSize: 12; color: appController.themeTextMuted }
+                        FitIcon { name: "time"; size: 15; color: themeManager.accentColor }
+                        Label { text: qsTr("Last Time Sync"); font.pixelSize: 12; color: themeManager.textMutedColor }
                     }
                     Label {
                         text: appController.lastSyncedTime
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
-                        color: appController.themeTextPrimary
+                        color: themeManager.textPrimaryColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -336,7 +335,7 @@ ScrollView {
                         text: appController.use24Hour ? qsTr("24-hour · Auto-sync %1").arg(appController.autoSyncOnConnect ? qsTr("On") : qsTr("Off"))
                                                       : qsTr("12-hour · Auto-sync %1").arg(appController.autoSyncOnConnect ? qsTr("On") : qsTr("Off"))
                         font.pixelSize: 12
-                        color: appController.themeTextMuted
+                        color: themeManager.textMutedColor
                     }
                 }
             }
@@ -345,8 +344,8 @@ ScrollView {
                 Layout.fillWidth: true
                 implicitHeight: 112
                 radius: 14
-                color: appController.themeSurface
-                border.color: appController.themeBorder
+                color: themeManager.surfaceColor
+                border.color: themeManager.borderColor
                 border.width: 1
 
                 ColumnLayout {
@@ -355,19 +354,19 @@ ScrollView {
                     spacing: 6
                     RowLayout {
                         spacing: 6
-                        FitIcon { name: "alerts"; size: 15; color: appController.themeAccent }
-                        Label { text: qsTr("OS Notification Mirror"); font.pixelSize: 12; color: appController.themeTextMuted }
+                        FitIcon { name: "alerts"; size: 15; color: themeManager.accentColor }
+                        Label { text: qsTr("OS Notification Mirror"); font.pixelSize: 12; color: themeManager.textMutedColor }
                     }
                     Label {
                         text: appController.osMirroringEnabled ? qsTr("Mirroring Active") : qsTr("Mirroring Paused")
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
-                        color: appController.osMirroringEnabled ? "#16A34A" : appController.themeTextPrimary
+                        color: appController.osMirroringEnabled ? "#16A34A" : themeManager.textPrimaryColor
                     }
                     Label {
                         text: appController.osBridgePlatform
                         font.pixelSize: 12
-                        color: appController.themeTextMuted
+                        color: themeManager.textMutedColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -378,8 +377,8 @@ ScrollView {
                 Layout.fillWidth: true
                 implicitHeight: 112
                 radius: 14
-                color: appController.themeSurface
-                border.color: appController.themeBorder
+                color: themeManager.surfaceColor
+                border.color: themeManager.borderColor
                 border.width: 1
 
                 ColumnLayout {
@@ -388,19 +387,19 @@ ScrollView {
                     spacing: 6
                     RowLayout {
                         spacing: 6
-                        FitIcon { name: "calendar"; size: 15; color: appController.themeAccent }
-                        Label { text: qsTr("Scheduled Alerts"); font.pixelSize: 12; color: appController.themeTextMuted }
+                        FitIcon { name: "calendar"; size: 15; color: themeManager.accentColor }
+                        Label { text: qsTr("Scheduled Alerts"); font.pixelSize: 12; color: themeManager.textMutedColor }
                     }
                     Label {
                         text: qsTr("%1 configured").arg(appController.scheduledAlerts.length)
                         font.pixelSize: 15
                         font.weight: Font.DemiBold
-                        color: appController.themeTextPrimary
+                        color: themeManager.textPrimaryColor
                     }
                     Label {
                         text: qsTr("Local timer active while app runs")
                         font.pixelSize: 12
-                        color: appController.themeTextMuted
+                        color: themeManager.textMutedColor
                     }
                 }
             }
@@ -411,8 +410,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: Math.max(160, recentCol.implicitHeight + 40)
             radius: 14
-            color: appController.themeSurface
-            border.color: appController.themeBorder
+            color: themeManager.surfaceColor
+            border.color: themeManager.borderColor
             border.width: 1
 
             ColumnLayout {
@@ -425,14 +424,14 @@ ScrollView {
                     text: qsTr("Recent Watch Commands")
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
-                    color: appController.themeTextPrimary
+                    color: themeManager.textPrimaryColor
                 }
 
                 Label {
                     visible: appController.packetLog.length === 0
                     text: qsTr("No commands sent yet. Pair a watch and sync time or send a test notification.")
                     font.pixelSize: 13
-                    color: appController.themeTextMuted
+                    color: themeManager.textMutedColor
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -446,19 +445,19 @@ ScrollView {
                         Label {
                             text: modelData.timestamp
                             font.pixelSize: 12
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                         }
                         Label {
                             text: modelData.actionLabel
                             font.pixelSize: 13
                             font.weight: Font.Medium
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                             Layout.fillWidth: true
                         }
                         Label {
                             text: modelData.protocolLabel
                             font.pixelSize: 12
-                            color: appController.themeTextSecondary
+                            color: themeManager.textSecondaryColor
                         }
                     }
                 }

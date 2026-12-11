@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "ble/BleWatchManager.h"
 #include "notifications/PlatformNotificationBridge.h"
@@ -80,28 +80,8 @@ class AppController : public QObject {
     Q_PROPERTY(bool isMeasuringSpo2 READ isMeasuringSpo2 NOTIFY activityChanged)
     Q_PROPERTY(bool isMeasuringBloodPressure READ isMeasuringBloodPressure NOTIFY activityChanged)
 
-    // Appearance & Theme (System palette, custom color seeds, Dark Theme)
-    Q_PROPERTY(bool useSystemPalette READ useSystemPalette WRITE setUseSystemPalette NOTIFY themeChanged)
-    Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
-    Q_PROPERTY(bool effectiveDarkTheme READ effectiveDarkTheme NOTIFY themeChanged)
-    Q_PROPERTY(QString colorPaletteId READ colorPaletteId WRITE setColorPaletteId NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeAccent READ themeAccent NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeAccentPressed READ themeAccentPressed NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeAccentTonal READ themeAccentTonal NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeAccentBorder READ themeAccentBorder NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeCanvas READ themeCanvas NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeSurface READ themeSurface NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeSurfaceSubtle READ themeSurfaceSubtle NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeSurfaceMuted READ themeSurfaceMuted NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeBorder READ themeBorder NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeBorderStrong READ themeBorderStrong NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeTextPrimary READ themeTextPrimary NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeTextSecondary READ themeTextSecondary NOTIFY themeChanged)
-    Q_PROPERTY(QColor themeTextMuted READ themeTextMuted NOTIFY themeChanged)
-
 public:
     explicit AppController(QObject *parent = nullptr);
-    bool eventFilter(QObject *watched, QEvent *event) override;
 
     int connectionState() const;
     QString connectionStateText() const;
@@ -178,29 +158,6 @@ public:
     bool isMeasuringSpo2() const { return m_isMeasuringSpo2; }
     bool isMeasuringBloodPressure() const { return m_isMeasuringBloodPressure; }
 
-    // Appearance & Theme
-    bool useSystemPalette() const { return m_useSystemPalette; }
-    void setUseSystemPalette(bool enabled);
-    bool darkTheme() const { return m_darkTheme; }
-    void setDarkTheme(bool enabled);
-    bool effectiveDarkTheme() const;
-    QString colorPaletteId() const { return m_colorPaletteId; }
-    void setColorPaletteId(const QString &paletteId);
-    QColor themeAccent() const;
-    QColor themeAccentPressed() const;
-    QColor themeAccentTonal() const;
-    QColor themeAccentBorder() const;
-    QColor themeCanvas() const;
-    QColor themeSurface() const;
-    QColor themeSurfaceSubtle() const;
-    QColor themeSurfaceMuted() const;
-    QColor themeBorder() const;
-    QColor themeBorderStrong() const;
-    QColor themeTextPrimary() const;
-    QColor themeTextSecondary() const;
-    QColor themeTextMuted() const;
-    Q_INVOKABLE void toggleDarkTheme();
-
     // BLE & Device actions
     Q_INVOKABLE void recheckBluetoothAvailability();
     Q_INVOKABLE void startScan();
@@ -269,7 +226,6 @@ signals:
     void scheduledAlertsChanged();
     void packetLogChanged();
     void activityChanged();
-    void themeChanged();
     void toastMessage(const QString &message, bool isError);
 
 private slots:
@@ -351,10 +307,6 @@ private:
     QVariantList m_templates;
     QVariantList m_scheduledAlerts;
     QVariantList m_packetLog;
-
-    bool m_useSystemPalette = false;
-    bool m_darkTheme = false;
-    QString m_colorPaletteId = QStringLiteral("cobalt");
 };
 
 } // namespace fitlink

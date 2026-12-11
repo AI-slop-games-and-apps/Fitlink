@@ -19,23 +19,23 @@ AbstractButton {
         radius: control.variant === "subtle" ? 8 : 10
         color: {
             if (control.variant === "primary") {
-                if (!control.enabled) return appController.themeAccent
-                if (control.pressed) return appController.themeAccentPressed
-                if (control.hovered) return appController.themeAccentPressed
-                return appController.themeAccent
+                if (!control.enabled) return themeManager.accentColor
+                if (control.pressed) return themeManager.accentPressedColor
+                if (control.hovered) return themeManager.accentPressedColor
+                return themeManager.accentColor
             }
             if (control.variant === "subtle") {
-                if (control.pressed) return appController.themeSurfaceMuted
-                if (control.hovered) return appController.themeSurfaceSubtle
+                if (control.pressed) return themeManager.surfaceMutedColor
+                if (control.hovered) return themeManager.surfaceSubtleColor
                 return "transparent"
             }
             // secondary
-            if (control.pressed) return appController.themeSurfaceMuted
-            if (control.hovered) return appController.themeSurfaceSubtle
-            return appController.themeSurface
+            if (control.pressed) return themeManager.surfaceMutedColor
+            if (control.hovered) return themeManager.surfaceSubtleColor
+            return themeManager.surfaceColor
         }
         border.width: control.variant === "secondary" ? 1 : 0
-        border.color: appController.themeBorderStrong
+        border.color: themeManager.borderStrongColor
         opacity: !control.enabled ? 0.45 : 1.0
     }
 
@@ -53,7 +53,7 @@ AbstractButton {
                 size: control.iconSize
                 color: control.variant === "primary"
                        ? "#FFFFFF"
-                       : (control.variant === "subtle" ? appController.themeAccent : appController.themeTextSecondary)
+                       : (control.variant === "subtle" ? themeManager.accentColor : themeManager.textSecondaryColor)
             }
 
             Label {
@@ -63,7 +63,7 @@ AbstractButton {
                 font.weight: Font.DemiBold
                 color: control.variant === "primary"
                        ? "#FFFFFF"
-                       : (control.variant === "subtle" ? appController.themeAccent : appController.themeTextPrimary)
+                       : (control.variant === "subtle" ? themeManager.accentColor : themeManager.textPrimaryColor)
             }
         }
     }

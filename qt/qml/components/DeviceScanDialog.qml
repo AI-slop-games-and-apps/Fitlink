@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Dialog {
@@ -69,8 +68,8 @@ Dialog {
                 width: ListView.view.width
                 height: 64
                 radius: 10
-                color: appController.themeSurfaceSubtle
-                border.color: appController.themeBorder
+                color: themeManager.surfaceSubtleColor
+                border.color: themeManager.borderColor
                 border.width: 1
 
                 RowLayout {
@@ -84,14 +83,14 @@ Dialog {
                         Label {
                             text: modelData.name
                             font.weight: Font.DemiBold
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
                         Label {
                             text: qsTr("%1 · %2 dBm").arg(modelData.id).arg(modelData.rssi)
                             font.pixelSize: 12
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                         }
                     }
 
@@ -117,8 +116,8 @@ Dialog {
                       : appController.bluetoothStatusMessage
                 horizontalAlignment: Text.AlignHCenter
                 color: appController.bluetoothAvailable
-                       ? appController.themeTextMuted
-                       : (appController.effectiveDarkTheme ? "#FCD34D" : "#92400E")
+                       ? themeManager.textMutedColor
+                       : (themeManager.effectiveDarkMode ? "#FCD34D" : "#92400E")
             }
         }
     }

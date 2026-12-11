@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 ScrollView {
@@ -139,8 +138,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: topCardCol.implicitHeight
             radius: 14
-            color: appController.themeSurface
-            border.color: appController.themeBorder
+            color: themeManager.surfaceColor
+            border.color: themeManager.borderColor
             border.width: 1
             clip: true
 
@@ -169,12 +168,12 @@ ScrollView {
                             width: 34
                             height: 34
                             radius: 9
-                            color: appController.themeAccentTonal
+                            color: themeManager.accentTonalColor
                             FitIcon {
                                 anchors.centerIn: parent
                                 name: "activity"
                                 size: 18
-                                color: appController.themeAccent
+                                color: themeManager.accentColor
                             }
                         }
 
@@ -185,12 +184,12 @@ ScrollView {
                                 text: qsTr("Daily Activity")
                                 font.pixelSize: 16
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                             }
                             Label {
                                 text: appController.lastActivitySyncText
                                 font.pixelSize: 12
-                                color: appController.themeTextMuted
+                                color: themeManager.textMutedColor
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -205,7 +204,7 @@ ScrollView {
                         // Touch-friendly segmented km / mi toggle
                         Rectangle {
                             radius: 10
-                            color: appController.themeSurfaceMuted
+                            color: themeManager.surfaceMutedColor
                             implicitHeight: 42
                             implicitWidth: unitRow.implicitWidth + 8
 
@@ -221,13 +220,13 @@ ScrollView {
                                     onClicked: appController.distanceUnit = "km"
                                     background: Rectangle {
                                         radius: 8
-                                        color: appController.distanceUnit === "km" ? appController.themeSurface : "transparent"
+                                        color: appController.distanceUnit === "km" ? themeManager.surfaceColor : "transparent"
                                     }
                                     contentItem: Label {
                                         text: "km"
                                         font.pixelSize: 13
                                         font.weight: Font.DemiBold
-                                        color: appController.distanceUnit === "km" ? appController.themeAccent : appController.themeTextMuted
+                                        color: appController.distanceUnit === "km" ? themeManager.accentColor : themeManager.textMutedColor
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                     }
@@ -240,13 +239,13 @@ ScrollView {
                                     onClicked: appController.distanceUnit = "mi"
                                     background: Rectangle {
                                         radius: 8
-                                        color: appController.distanceUnit === "mi" ? appController.themeSurface : "transparent"
+                                        color: appController.distanceUnit === "mi" ? themeManager.surfaceColor : "transparent"
                                     }
                                     contentItem: Label {
                                         text: "mi"
                                         font.pixelSize: 13
                                         font.weight: Font.DemiBold
-                                        color: appController.distanceUnit === "mi" ? appController.themeAccent : appController.themeTextMuted
+                                        color: appController.distanceUnit === "mi" ? themeManager.accentColor : themeManager.textMutedColor
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                     }
@@ -268,7 +267,7 @@ ScrollView {
                             onClicked: appController.refreshActivity()
                             background: Rectangle {
                                 radius: 10
-                                color: refreshActivityBtn.pressed ? appController.themeAccentPressed : appController.themeAccent
+                                color: refreshActivityBtn.pressed ? themeManager.accentPressedColor : themeManager.accentColor
                                 opacity: refreshActivityBtn.enabled ? 1.0 : 0.45
                             }
                             contentItem: Item {
@@ -298,7 +297,7 @@ ScrollView {
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
-                    color: appController.themeBorder
+                    color: themeManager.borderColor
                 }
 
                 // Compact 2x2 Metrics Grid
@@ -323,12 +322,12 @@ ScrollView {
 
                             RowLayout {
                                 spacing: 6
-                                FitIcon { name: "distance"; size: 15; color: appController.themeAccent }
+                                FitIcon { name: "distance"; size: 15; color: themeManager.accentColor }
                                 Label {
                                     text: qsTr("Distance Walked")
                                     font.pixelSize: 12
                                     font.weight: Font.Medium
-                                    color: appController.themeTextMuted
+                                    color: themeManager.textMutedColor
                                 }
                             }
                             Label {
@@ -337,7 +336,7 @@ ScrollView {
                                       : qsTr("-- %1").arg(appController.distanceUnit)
                                 font.pixelSize: 20
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                             }
                             Label {
                                 text: appController.todayDistanceMeters >= 0
@@ -346,14 +345,14 @@ ScrollView {
                                             .arg(appController.formatDistanceWithUnit(appController.dailyDistanceGoalMeters))
                                       : qsTr("Goal %1").arg(appController.formatDistanceWithUnit(appController.dailyDistanceGoalMeters))
                                 font.pixelSize: 11
-                                color: appController.todayDistanceMeters >= appController.dailyDistanceGoalMeters ? "#16A34A" : appController.themeTextMuted
+                                color: appController.todayDistanceMeters >= appController.dailyDistanceGoalMeters ? "#16A34A" : themeManager.textMutedColor
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                         }
 
-                        Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: appController.themeBorder }
-                        Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: appController.themeBorder }
+                        Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: themeManager.borderColor }
+                        Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: themeManager.borderColor }
                     }
 
                     // Row 1, Col 2: Steps Taken
@@ -371,32 +370,32 @@ ScrollView {
 
                             RowLayout {
                                 spacing: 6
-                                FitIcon { name: "steps"; size: 15; color: appController.themeAccent }
+                                FitIcon { name: "steps"; size: 15; color: themeManager.accentColor }
                                 Label {
                                     text: qsTr("Steps Taken")
                                     font.pixelSize: 12
                                     font.weight: Font.Medium
-                                    color: appController.themeTextMuted
+                                    color: themeManager.textMutedColor
                                 }
                             }
                             Label {
                                 text: appController.todaySteps >= 0 ? appController.todaySteps.toLocaleString() : "--"
                                 font.pixelSize: 20
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                             }
                             Label {
                                 text: appController.todaySteps >= 0
                                       ? qsTr("Today via 0xFEEA")
                                       : qsTr("Awaiting sync")
                                 font.pixelSize: 11
-                                color: appController.themeTextMuted
+                                color: themeManager.textMutedColor
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                         }
 
-                        Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: appController.themeBorder }
+                        Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: themeManager.borderColor }
                     }
 
                     // Row 2, Col 1: Heart Rate
@@ -419,7 +418,7 @@ ScrollView {
                                     text: qsTr("Heart Rate")
                                     font.pixelSize: 12
                                     font.weight: Font.Medium
-                                    color: appController.themeTextMuted
+                                    color: themeManager.textMutedColor
                                 }
                             }
                             Label {
@@ -428,18 +427,18 @@ ScrollView {
                                       : qsTr("-- bpm")
                                 font.pixelSize: 20
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                             }
                             Label {
                                 text: root.hrZoneText() + " · " + appController.heartRateUpdatedAt
                                 font.pixelSize: 11
-                                color: appController.latestHeartRate > 100 ? "#D97706" : (appController.latestHeartRate >= 60 ? "#16A34A" : appController.themeTextMuted)
+                                color: appController.latestHeartRate > 100 ? "#D97706" : (appController.latestHeartRate >= 60 ? "#16A34A" : themeManager.textMutedColor)
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                         }
 
-                        Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: appController.themeBorder }
+                        Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: themeManager.borderColor }
                     }
 
                     // Row 2, Col 2: SpO2
@@ -462,7 +461,7 @@ ScrollView {
                                     text: qsTr("SpO2")
                                     font.pixelSize: 12
                                     font.weight: Font.Medium
-                                    color: appController.themeTextMuted
+                                    color: themeManager.textMutedColor
                                 }
                             }
                             Label {
@@ -471,12 +470,12 @@ ScrollView {
                                       : qsTr("--%")
                                 font.pixelSize: 20
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                             }
                             Label {
                                 text: root.spo2StatusText() + " · " + appController.spo2UpdatedAt
                                 font.pixelSize: 11
-                                color: appController.latestSpo2 >= 95 ? "#16A34A" : (appController.latestSpo2 >= 90 ? "#D97706" : (appController.latestSpo2 > 0 ? "#DC2626" : appController.themeTextMuted))
+                                color: appController.latestSpo2 >= 95 ? "#16A34A" : (appController.latestSpo2 >= 90 ? "#D97706" : (appController.latestSpo2 > 0 ? "#DC2626" : themeManager.textMutedColor))
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -491,8 +490,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: chartCardCol.implicitHeight + 40
             radius: 14
-            color: appController.themeSurface
-            border.color: appController.themeBorder
+            color: themeManager.surfaceColor
+            border.color: themeManager.borderColor
             border.width: 1
 
             ColumnLayout {
@@ -515,12 +514,12 @@ ScrollView {
                             width: 34
                             height: 34
                             radius: 9
-                            color: appController.themeAccentTonal
+                            color: themeManager.accentTonalColor
                             FitIcon {
                                 anchors.centerIn: parent
                                 name: "distance"
                                 size: 18
-                                color: appController.themeAccent
+                                color: themeManager.accentColor
                             }
                         }
 
@@ -531,14 +530,14 @@ ScrollView {
                                 text: qsTr("Weekly Distance")
                                 font.pixelSize: 16
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                             }
                             Label {
                                 text: qsTr("Total %1 · %2 of 7 goal days")
                                       .arg(appController.formatDistanceWithUnit(root.weeklyTotalMeters()))
                                       .arg(root.goalDaysCount())
                                 font.pixelSize: 12
-                                color: appController.themeTextMuted
+                                color: themeManager.textMutedColor
                             }
                         }
                     }
@@ -550,7 +549,7 @@ ScrollView {
                         Label {
                             text: qsTr("Daily goal:")
                             font.pixelSize: 13
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                         }
                         AbstractButton {
                             id: goalMinusBtn
@@ -560,15 +559,15 @@ ScrollView {
                             onClicked: appController.dailyDistanceGoalMeters = Math.max(1000, appController.dailyDistanceGoalMeters - 500)
                             background: Rectangle {
                                 radius: 10
-                                color: goalMinusBtn.pressed ? appController.themeSurfaceMuted : appController.themeSurfaceSubtle
+                                color: goalMinusBtn.pressed ? themeManager.surfaceMutedColor : themeManager.surfaceSubtleColor
                                 border.width: 1
-                                border.color: appController.themeBorderStrong
+                                border.color: themeManager.borderStrongColor
                             }
                             contentItem: Label {
                                 text: "-"
                                 font.pixelSize: 18
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                             }
@@ -577,7 +576,7 @@ ScrollView {
                             text: appController.formatDistanceWithUnit(appController.dailyDistanceGoalMeters)
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                         }
                         AbstractButton {
                             id: goalPlusBtn
@@ -587,15 +586,15 @@ ScrollView {
                             onClicked: appController.dailyDistanceGoalMeters = Math.min(50000, appController.dailyDistanceGoalMeters + 500)
                             background: Rectangle {
                                 radius: 10
-                                color: goalPlusBtn.pressed ? appController.themeSurfaceMuted : appController.themeSurfaceSubtle
+                                color: goalPlusBtn.pressed ? themeManager.surfaceMutedColor : themeManager.surfaceSubtleColor
                                 border.width: 1
-                                border.color: appController.themeBorderStrong
+                                border.color: themeManager.borderStrongColor
                             }
                             contentItem: Label {
                                 text: "+"
                                 font.pixelSize: 18
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                             }
@@ -618,7 +617,7 @@ ScrollView {
                         anchors.right: parent.right
                         y: 22 + (parent.plotHeight * (1.0 - parent.goalRatio))
                         height: 1
-                        color: appController.themeBorderStrong
+                        color: themeManager.borderStrongColor
                     }
 
                     Label {
@@ -626,7 +625,7 @@ ScrollView {
                         y: 6 + (parent.plotHeight * (1.0 - parent.goalRatio))
                         text: qsTr("Goal %1").arg(appController.formatDistanceWithUnit(appController.dailyDistanceGoalMeters))
                         font.pixelSize: 11
-                        color: appController.themeTextMuted
+                        color: themeManager.textMutedColor
                     }
 
                     RowLayout {
@@ -661,7 +660,7 @@ ScrollView {
                                         text: modelData.hasData ? appController.formatDistance(modelData.distanceMeters) : "0"
                                         font.pixelSize: 11
                                         font.weight: isSelected ? Font.Bold : Font.Medium
-                                        color: isSelected ? appController.themeAccent : appController.themeTextMuted
+                                        color: isSelected ? themeManager.accentColor : themeManager.textMutedColor
                                     }
 
                                     // Bar track
@@ -676,8 +675,8 @@ ScrollView {
                                             height: Math.max(6, parent.height * barRatio)
                                             radius: 6
                                             color: isSelected
-                                                   ? appController.themeAccent
-                                                   : (metGoal ? appController.themeAccentBorder : (modelData.hasData ? appController.themeBorderStrong : appController.themeBorder))
+                                                   ? themeManager.accentColor
+                                                   : (metGoal ? themeManager.accentBorderColor : (modelData.hasData ? themeManager.borderStrongColor : themeManager.borderColor))
 
                                             Behavior on color { ColorAnimation { duration: 150 } }
                                         }
@@ -689,7 +688,7 @@ ScrollView {
                                         text: modelData.dayShort
                                         font.pixelSize: 12
                                         font.weight: (isSelected || modelData.isToday) ? Font.Bold : Font.Normal
-                                        color: isSelected ? appController.themeAccent : (modelData.isToday ? appController.themeTextPrimary : appController.themeTextMuted)
+                                        color: isSelected ? themeManager.accentColor : (modelData.isToday ? themeManager.textPrimaryColor : themeManager.textMutedColor)
                                     }
                                 }
                             }
@@ -700,7 +699,7 @@ ScrollView {
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
-                    color: appController.themeBorder
+                    color: themeManager.borderColor
                 }
 
                 // Selected Day Detail Footer
@@ -718,7 +717,7 @@ ScrollView {
                               : qsTr("%1 (%2)").arg(selectedDayFooter.day.dayFull).arg(selectedDayFooter.day.dateLabel)
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
-                        color: appController.themeTextPrimary
+                        color: themeManager.textPrimaryColor
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
@@ -737,7 +736,7 @@ ScrollView {
                                   : qsTr("No synced distance")
                             font.pixelSize: 13
                             font.weight: Font.Medium
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                         }
 
                         Item {
@@ -754,7 +753,7 @@ ScrollView {
                                      : qsTr("%1 to goal").arg(appController.formatDistanceWithUnit(appController.dailyDistanceGoalMeters - selectedDayFooter.day.distanceMeters)))
                             font.pixelSize: 12
                             font.weight: Font.Medium
-                            color: (selectedDayFooter.day.hasData && selectedDayFooter.day.distanceMeters >= appController.dailyDistanceGoalMeters) ? "#16A34A" : appController.themeTextMuted
+                            color: (selectedDayFooter.day.hasData && selectedDayFooter.day.distanceMeters >= appController.dailyDistanceGoalMeters) ? "#16A34A" : themeManager.textMutedColor
                         }
                     }
                 }
@@ -766,8 +765,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: vitalsGrid.implicitHeight + 40
             radius: 14
-            color: appController.themeSurface
-            border.color: appController.themeBorder
+            color: themeManager.surfaceColor
+            border.color: themeManager.borderColor
             border.width: 1
 
             GridLayout {
@@ -791,7 +790,7 @@ ScrollView {
                             width: 38
                             height: 38
                             radius: 10
-                            color: appController.effectiveDarkTheme ? "#3F1D24" : "#FEE2E2"
+                            color: themeManager.effectiveDarkMode ? "#3F1D24" : "#FEE2E2"
                             FitIcon {
                                 anchors.centerIn: parent
                                 name: "heart"
@@ -807,14 +806,14 @@ ScrollView {
                                 text: qsTr("Heart Rate")
                                 font.pixelSize: 16
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                             }
                             Label {
                                 text: appController.heartRateUpdatedAt
                                 font.pixelSize: 12
-                                color: appController.themeTextMuted
+                                color: themeManager.textMutedColor
                             }
                         }
 
@@ -892,7 +891,7 @@ ScrollView {
                                 onClicked: appController.stopContinuousHeartRate()
                                 background: Rectangle {
                                     radius: 6
-                                    color: stopContinuousHrBtn.pressed ? (appController.effectiveDarkTheme ? "#3F1D24" : "#FEE2E2") : appController.themeSurface
+                                    color: stopContinuousHrBtn.pressed ? (themeManager.effectiveDarkMode ? "#3F1D24" : "#FEE2E2") : themeManager.surfaceColor
                                     border.color: "#FCA5A5"
                                     border.width: 1
                                 }
@@ -916,13 +915,13 @@ ScrollView {
                             text: appController.latestHeartRate > 0 ? String(appController.latestHeartRate) : "--"
                             font.pixelSize: 32
                             font.weight: Font.Bold
-                            color: appController.latestHeartRate > 0 ? "#DC2626" : appController.themeTextPrimary
+                            color: appController.latestHeartRate > 0 ? "#DC2626" : themeManager.textPrimaryColor
                         }
                         Label {
                             text: "bpm"
                             font.pixelSize: 14
                             font.weight: Font.Medium
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                             Layout.alignment: Qt.AlignBottom
                             Layout.bottomMargin: 4
                         }
@@ -931,14 +930,14 @@ ScrollView {
                             text: root.hrZoneText()
                             font.pixelSize: 12
                             font.weight: Font.Medium
-                            color: appController.latestHeartRate > 100 ? "#D97706" : (appController.latestHeartRate >= 60 ? "#16A34A" : appController.themeTextMuted)
+                            color: appController.latestHeartRate > 100 ? "#D97706" : (appController.latestHeartRate >= 60 ? "#16A34A" : themeManager.textMutedColor)
                         }
                     }
 
                     Label {
                         text: root.hrStatsText()
                         font.pixelSize: 12
-                        color: appController.themeTextMuted
+                        color: themeManager.textMutedColor
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -989,7 +988,7 @@ ScrollView {
                     Layout.fillWidth: root.width < 680
                     Layout.preferredWidth: root.width >= 680 ? 1 : -1
                     Layout.preferredHeight: root.width < 680 ? 1 : -1
-                    color: appController.themeBorder
+                    color: themeManager.borderColor
                 }
 
                 // Right Half: SpO2 (Blood Oxygen — Green)
@@ -1005,7 +1004,7 @@ ScrollView {
                             width: 38
                             height: 38
                             radius: 10
-                            color: appController.effectiveDarkTheme ? "#143525" : "#DCFCE7"
+                            color: themeManager.effectiveDarkMode ? "#143525" : "#DCFCE7"
                             FitIcon {
                                 anchors.centerIn: parent
                                 name: "droplet"
@@ -1021,14 +1020,14 @@ ScrollView {
                                 text: qsTr("SpO2")
                                 font.pixelSize: 16
                                 font.weight: Font.Bold
-                                color: appController.themeTextPrimary
+                                color: themeManager.textPrimaryColor
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                             }
                             Label {
                                 text: appController.spo2UpdatedAt
                                 font.pixelSize: 12
-                                color: appController.themeTextMuted
+                                color: themeManager.textMutedColor
                             }
                         }
 
@@ -1068,13 +1067,13 @@ ScrollView {
                             text: appController.latestSpo2 > 0 ? String(appController.latestSpo2) : "--"
                             font.pixelSize: 32
                             font.weight: Font.Bold
-                            color: appController.latestSpo2 > 0 ? "#16A34A" : appController.themeTextPrimary
+                            color: appController.latestSpo2 > 0 ? "#16A34A" : themeManager.textPrimaryColor
                         }
                         Label {
                             text: "%"
                             font.pixelSize: 14
                             font.weight: Font.Medium
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                             Layout.alignment: Qt.AlignBottom
                             Layout.bottomMargin: 4
                         }
@@ -1083,14 +1082,14 @@ ScrollView {
                             text: root.spo2StatusText()
                             font.pixelSize: 12
                             font.weight: Font.Medium
-                            color: appController.latestSpo2 >= 95 ? "#16A34A" : (appController.latestSpo2 >= 90 ? "#D97706" : (appController.latestSpo2 > 0 ? "#DC2626" : appController.themeTextMuted))
+                            color: appController.latestSpo2 >= 95 ? "#16A34A" : (appController.latestSpo2 >= 90 ? "#D97706" : (appController.latestSpo2 > 0 ? "#DC2626" : themeManager.textMutedColor))
                         }
                     }
 
                     Label {
                         text: root.spo2StatsText()
                         font.pixelSize: 12
-                        color: appController.themeTextMuted
+                        color: themeManager.textMutedColor
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -1142,8 +1141,8 @@ ScrollView {
             Layout.fillWidth: true
             implicitHeight: bpCardCol.implicitHeight + 40
             radius: 14
-            color: appController.themeSurface
-            border.color: appController.themeBorder
+            color: themeManager.surfaceColor
+            border.color: themeManager.borderColor
             border.width: 1
 
             ColumnLayout {
@@ -1160,12 +1159,12 @@ ScrollView {
                         width: 38
                         height: 38
                         radius: 10
-                        color: appController.themeAccentTonal
+                        color: themeManager.accentTonalColor
                         FitIcon {
                             anchors.centerIn: parent
                             name: "gauge"
                             size: 20
-                            color: appController.themeAccent
+                            color: themeManager.accentColor
                         }
                     }
 
@@ -1176,14 +1175,14 @@ ScrollView {
                             text: qsTr("Blood Pressure")
                             font.pixelSize: 16
                             font.weight: Font.Bold
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                         }
                         Label {
                             text: appController.bloodPressureUpdatedAt
                             font.pixelSize: 12
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                         }
                     }
 
@@ -1196,7 +1195,7 @@ ScrollView {
                         onClicked: appController.measureBloodPressure()
                         background: Rectangle {
                             radius: 10
-                            color: measureBpBtn.pressed ? appController.themeAccentPressed : appController.themeAccent
+                            color: measureBpBtn.pressed ? themeManager.accentPressedColor : themeManager.accentColor
                             opacity: measureBpBtn.enabled ? 1.0 : 0.45
                         }
                         contentItem: Item {
@@ -1225,13 +1224,13 @@ ScrollView {
                               : "--/--"
                         font.pixelSize: 32
                         font.weight: Font.Bold
-                        color: (appController.latestSystolic > 0 && appController.latestDiastolic > 0) ? appController.themeAccent : appController.themeTextPrimary
+                        color: (appController.latestSystolic > 0 && appController.latestDiastolic > 0) ? themeManager.accentColor : themeManager.textPrimaryColor
                     }
                     Label {
                         text: "mmHg"
                         font.pixelSize: 14
                         font.weight: Font.Medium
-                        color: appController.themeTextMuted
+                        color: themeManager.textMutedColor
                         Layout.alignment: Qt.AlignBottom
                         Layout.bottomMargin: 4
                     }
@@ -1240,7 +1239,7 @@ ScrollView {
                         text: root.bpStatusText()
                         font.pixelSize: 12
                         font.weight: Font.Medium
-                        color: (appController.latestSystolic <= 0) ? appController.themeTextMuted
+                        color: (appController.latestSystolic <= 0) ? themeManager.textMutedColor
                                : ((appController.latestSystolic < 120 && appController.latestDiastolic < 80) ? "#16A34A"
                                : (appController.latestSystolic < 130 ? "#D97706" : "#DC2626"))
                     }
@@ -1249,7 +1248,7 @@ ScrollView {
                 Label {
                     text: root.bpStatsText()
                     font.pixelSize: 12
-                    color: appController.themeTextMuted
+                    color: themeManager.textMutedColor
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -1278,7 +1277,7 @@ ScrollView {
                                     anchors.right: parent.right
                                     height: parent.height * normSys
                                     radius: 3
-                                    color: appController.themeAccentBorder
+                                    color: themeManager.accentBorderColor
                                 }
                             }
                         }

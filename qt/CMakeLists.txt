@@ -29,6 +29,8 @@ set(FITLINK_SOURCES
     src/notifications/PlatformNotificationBridge.h
     src/core/AppController.h
     src/core/AppController.cpp
+    src/theme/ThemeManager.h
+    src/theme/ThemeManager.cpp
 )
 
 # Platform-specific OS notification mirroring backends

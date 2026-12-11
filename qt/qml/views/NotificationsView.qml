@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 ColumnLayout {
@@ -23,14 +22,14 @@ ColumnLayout {
     TabBar {
         id: subTabs
         Layout.fillWidth: true
-        background: Rectangle { color: appController.themeSurface }
+        background: Rectangle { color: themeManager.surfaceColor }
 
         TabButton { text: qsTr("Manual Composer"); font.pixelSize: 13 }
         TabButton { text: qsTr("Scheduled Alerts"); font.pixelSize: 13 }
         TabButton { text: qsTr("OS Mirroring"); font.pixelSize: 13 }
     }
 
-    Rectangle { Layout.fillWidth: true; height: 1; color: appController.themeBorder }
+    Rectangle { Layout.fillWidth: true; height: 1; color: themeManager.borderColor }
 
     StackLayout {
         Layout.fillWidth: true
@@ -56,8 +55,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: composerCol.implicitHeight + 36
                     radius: 14
-                    color: appController.themeSurface
-                    border.color: appController.themeBorder
+                    color: themeManager.surfaceColor
+                    border.color: themeManager.borderColor
                     border.width: 1
 
                     ColumnLayout {
@@ -74,12 +73,12 @@ ColumnLayout {
                                 width: 34
                                 height: 34
                                 radius: 9
-                                color: appController.themeAccentTonal
+                                color: themeManager.accentTonalColor
                                 FitIcon {
                                     anchors.centerIn: parent
                                     name: "alerts"
                                     size: 18
-                                    color: appController.themeAccent
+                                    color: themeManager.accentColor
                                 }
                             }
 
@@ -90,7 +89,7 @@ ColumnLayout {
                                     text: qsTr("Compose Watch Notification")
                                     font.pixelSize: 16
                                     font.weight: Font.Bold
-                                    color: appController.themeTextPrimary
+                                    color: themeManager.textPrimaryColor
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                 }
@@ -101,7 +100,7 @@ ColumnLayout {
                                           .arg(appController.preferWriteNoResponse ? "WNR" : "WWR")
                                           .arg(appController.hasAlertNotificationService ? "0x1811" : "Off")
                                     font.pixelSize: 11
-                                    color: appController.themeTextMuted
+                                    color: themeManager.textMutedColor
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                 }
@@ -154,14 +153,14 @@ ColumnLayout {
                                     text: qsTr("Write Without Response (0xFEE2)")
                                     font.pixelSize: 13
                                     font.weight: Font.Medium
-                                    color: appController.themeTextPrimary
+                                    color: themeManager.textPrimaryColor
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
                                 }
                                 Label {
                                     text: qsTr("Recommended for 0xFEE2 (0x41 notifications use Write Without Response)")
                                     font.pixelSize: 11
-                                    color: appController.themeTextMuted
+                                    color: themeManager.textMutedColor
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
                                 }
@@ -179,7 +178,7 @@ ColumnLayout {
                                   .arg(appController.estimatedChunkCount(titleInput.text, bodyInput.text))
                                   .arg(appController.mtuSize)
                             font.pixelSize: 12
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                         }
 
                         Rectangle {
@@ -187,8 +186,8 @@ ColumnLayout {
                             visible: appController.isTestingFormats
                             implicitHeight: testBannerLbl.implicitHeight + 18
                             radius: 10
-                            color: appController.themeAccentTonal
-                            border.color: appController.themeAccentBorder
+                            color: themeManager.accentTonalColor
+                            border.color: themeManager.accentBorderColor
                             border.width: 1
                             Label {
                                 id: testBannerLbl
@@ -197,7 +196,7 @@ ColumnLayout {
                                 text: appController.formatTestStatus
                                 font.pixelSize: 12
                                 font.weight: Font.Medium
-                                color: appController.themeAccent
+                                color: themeManager.accentColor
                                 wrapMode: Text.WordWrap
                             }
                         }
@@ -218,7 +217,7 @@ ColumnLayout {
                                 }
                                 background: Rectangle {
                                     radius: 10
-                                    color: sendNotifBtn.pressed ? appController.themeAccentPressed : appController.themeAccent
+                                    color: sendNotifBtn.pressed ? themeManager.accentPressedColor : themeManager.accentColor
                                     opacity: sendNotifBtn.enabled ? 1.0 : 0.45
                                 }
                                 contentItem: Item {
@@ -247,9 +246,9 @@ ColumnLayout {
                                 onClicked: appController.sendManualNotification(128, "FitLink", "Hi")
                                 background: Rectangle {
                                     radius: 10
-                                    color: quickTestBtn.pressed ? appController.themeSurfaceMuted : appController.themeAccentTonal
+                                    color: quickTestBtn.pressed ? themeManager.surfaceMutedColor : themeManager.accentTonalColor
                                     border.width: 1
-                                    border.color: appController.themeAccentBorder
+                                    border.color: themeManager.accentBorderColor
                                     opacity: quickTestBtn.enabled ? 1.0 : 0.45
                                 }
                                 contentItem: Item {
@@ -257,13 +256,13 @@ ColumnLayout {
                                         id: quickTestRow
                                         anchors.centerIn: parent
                                         spacing: 7
-                                        FitIcon { anchors.verticalCenter: parent.verticalCenter; name: "alerts"; size: 15; color: appController.themeAccent }
+                                        FitIcon { anchors.verticalCenter: parent.verticalCenter; name: "alerts"; size: 15; color: themeManager.accentColor }
                                         Label {
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: qsTr("Quick Test")
                                             font.pixelSize: 14
                                             font.weight: Font.DemiBold
-                                            color: appController.themeAccent
+                                            color: themeManager.accentColor
                                         }
                                     }
                                 }
@@ -279,10 +278,10 @@ ColumnLayout {
                                 background: Rectangle {
                                     radius: 10
                                     color: callAlertBtn.pressed
-                                           ? (appController.effectiveDarkTheme ? "#143525" : "#DCFCE7")
-                                           : (appController.effectiveDarkTheme ? "#0F291E" : "#F0FDF4")
+                                           ? (themeManager.effectiveDarkMode ? "#143525" : "#DCFCE7")
+                                           : (themeManager.effectiveDarkMode ? "#0F291E" : "#F0FDF4")
                                     border.width: 1
-                                    border.color: appController.effectiveDarkTheme ? "#166534" : "#BBF7D0"
+                                    border.color: themeManager.effectiveDarkMode ? "#166534" : "#BBF7D0"
                                     opacity: callAlertBtn.enabled ? 1.0 : 0.45
                                 }
                                 contentItem: Item {
@@ -290,13 +289,13 @@ ColumnLayout {
                                         id: callAlertRow
                                         anchors.centerIn: parent
                                         spacing: 7
-                                        FitIcon { anchors.verticalCenter: parent.verticalCenter; name: "find"; size: 15; color: appController.effectiveDarkTheme ? "#4ADE80" : "#15803D" }
+                                        FitIcon { anchors.verticalCenter: parent.verticalCenter; name: "find"; size: 15; color: themeManager.effectiveDarkMode ? "#4ADE80" : "#15803D" }
                                         Label {
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: qsTr("Call Alert (0x00)")
                                             font.pixelSize: 13
                                             font.weight: Font.DemiBold
-                                            color: appController.effectiveDarkTheme ? "#4ADE80" : "#15803D"
+                                            color: themeManager.effectiveDarkMode ? "#4ADE80" : "#15803D"
                                         }
                                     }
                                 }
@@ -319,10 +318,10 @@ ColumnLayout {
                                 background: Rectangle {
                                     radius: 10
                                     color: appController.isTestingFormats
-                                           ? (testAllBtn.pressed ? "#FECACA" : (appController.effectiveDarkTheme ? "#3F1D24" : "#FEE2E2"))
-                                           : (testAllBtn.pressed ? appController.themeSurfaceMuted : appController.themeSurfaceSubtle)
+                                           ? (testAllBtn.pressed ? "#FECACA" : (themeManager.effectiveDarkMode ? "#3F1D24" : "#FEE2E2"))
+                                           : (testAllBtn.pressed ? themeManager.surfaceMutedColor : themeManager.surfaceSubtleColor)
                                     border.width: 1
-                                    border.color: appController.isTestingFormats ? "#FCA5A5" : appController.themeBorderStrong
+                                    border.color: appController.isTestingFormats ? "#FCA5A5" : themeManager.borderStrongColor
                                     opacity: testAllBtn.enabled ? 1.0 : 0.45
                                 }
                                 contentItem: Item {
@@ -334,7 +333,7 @@ ColumnLayout {
                                             anchors.verticalCenter: parent.verticalCenter
                                             name: "refresh"
                                             size: 15
-                                            color: appController.isTestingFormats ? "#DC2626" : appController.themeTextPrimary
+                                            color: appController.isTestingFormats ? "#DC2626" : themeManager.textPrimaryColor
                                         }
                                         Label {
                                             anchors.verticalCenter: parent.verticalCenter
@@ -343,7 +342,7 @@ ColumnLayout {
                                                   : qsTr("Test All Formulas (1–%1)").arg(appController.notificationFormatLabels.length)
                                             font.pixelSize: 13
                                             font.weight: Font.DemiBold
-                                            color: appController.isTestingFormats ? "#DC2626" : appController.themeTextPrimary
+                                            color: appController.isTestingFormats ? "#DC2626" : themeManager.textPrimaryColor
                                         }
                                     }
                                 }
@@ -360,22 +359,22 @@ ColumnLayout {
                                 }
                                 background: Rectangle {
                                     radius: 10
-                                    color: saveTplBtn.pressed ? appController.themeSurfaceMuted : appController.themeSurface
+                                    color: saveTplBtn.pressed ? themeManager.surfaceMutedColor : themeManager.surfaceColor
                                     border.width: 1
-                                    border.color: appController.themeBorderStrong
+                                    border.color: themeManager.borderStrongColor
                                 }
                                 contentItem: Item {
                                     Row {
                                         id: saveTplRow
                                         anchors.centerIn: parent
                                         spacing: 6
-                                        FitIcon { anchors.verticalCenter: parent.verticalCenter; name: "calendar"; size: 15; color: appController.themeTextSecondary }
+                                        FitIcon { anchors.verticalCenter: parent.verticalCenter; name: "calendar"; size: 15; color: themeManager.textSecondaryColor }
                                         Label {
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: qsTr("Save Template")
                                             font.pixelSize: 13
                                             font.weight: Font.Medium
-                                            color: appController.themeTextPrimary
+                                            color: themeManager.textPrimaryColor
                                         }
                                     }
                                 }
@@ -389,8 +388,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: recentNotifLogCol.implicitHeight + 32
                     radius: 14
-                    color: appController.themeSurface
-                    border.color: appController.themeBorder
+                    color: themeManager.surfaceColor
+                    border.color: themeManager.borderColor
                     border.width: 1
 
                     ColumnLayout {
@@ -403,14 +402,14 @@ ColumnLayout {
                             text: qsTr("Recent BLE Packets")
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                         }
 
                         Label {
                             visible: appController.packetLog.length === 0
                             text: qsTr("Connect watch and send a test to inspect exact TX/RX hex.")
                             font.pixelSize: 12
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -433,13 +432,13 @@ ColumnLayout {
                                         font.family: "monospace"
                                         color: entry && entry.direction === "rx"
                                                ? "#16A34A"
-                                               : (entry && entry.status === "error" ? "#DC2626" : appController.themeAccent)
+                                               : (entry && entry.status === "error" ? "#DC2626" : themeManager.accentColor)
                                     }
                                     Label {
                                         text: entry ? entry.actionLabel : ""
                                         font.pixelSize: 12
                                         font.weight: Font.Medium
-                                        color: appController.themeTextPrimary
+                                        color: themeManager.textPrimaryColor
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
@@ -448,7 +447,7 @@ ColumnLayout {
                                     text: entry ? entry.hexPreview : ""
                                     font.pixelSize: 11
                                     font.family: "monospace"
-                                    color: appController.themeTextSecondary
+                                    color: themeManager.textSecondaryColor
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
@@ -461,8 +460,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: tplCol.implicitHeight + 36
                     radius: 14
-                    color: appController.themeSurface
-                    border.color: appController.themeBorder
+                    color: themeManager.surfaceColor
+                    border.color: themeManager.borderColor
                     border.width: 1
 
                     ColumnLayout {
@@ -475,7 +474,7 @@ ColumnLayout {
                             text: qsTr("Saved Templates")
                             font.pixelSize: 15
                             font.weight: Font.DemiBold
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                         }
 
                         Repeater {
@@ -488,8 +487,8 @@ ColumnLayout {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    Label { text: modelData.title; font.weight: Font.Medium; color: appController.themeTextPrimary; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Label { text: modelData.body; font.pixelSize: 12; color: appController.themeTextMuted; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Label { text: modelData.title; font.weight: Font.Medium; color: themeManager.textPrimaryColor; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Label { text: modelData.body; font.pixelSize: 12; color: themeManager.textMutedColor; elide: Text.ElideRight; Layout.fillWidth: true }
                                 }
                                 AbstractButton {
                                     padding: 0
@@ -499,14 +498,14 @@ ColumnLayout {
                                     onClicked: appController.sendManualNotification(modelData.iconId, modelData.title, modelData.body)
                                     background: Rectangle {
                                         radius: 8
-                                        color: appController.themeAccentTonal
+                                        color: themeManager.accentTonalColor
                                         opacity: parent.enabled ? 1.0 : 0.45
                                     }
                                     contentItem: Label {
                                         text: qsTr("Send")
                                         font.pixelSize: 13
                                         font.weight: Font.DemiBold
-                                        color: appController.themeAccent
+                                        color: themeManager.accentColor
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                     }
@@ -518,15 +517,15 @@ ColumnLayout {
                                     onClicked: appController.deleteTemplate(modelData.id)
                                     background: Rectangle {
                                         radius: 8
-                                        color: appController.themeSurfaceSubtle
+                                        color: themeManager.surfaceSubtleColor
                                         border.width: 1
-                                        border.color: appController.themeBorder
+                                        border.color: themeManager.borderColor
                                     }
                                     contentItem: Label {
                                         text: qsTr("Remove")
                                         font.pixelSize: 12
                                         font.weight: Font.Medium
-                                        color: appController.themeTextMuted
+                                        color: themeManager.textMutedColor
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                     }
@@ -559,8 +558,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: schedForm.implicitHeight + 36
                     radius: 14
-                    color: appController.themeSurface
-                    border.color: appController.themeBorder
+                    color: themeManager.surfaceColor
+                    border.color: themeManager.borderColor
                     border.width: 1
 
                     ColumnLayout {
@@ -569,7 +568,7 @@ ColumnLayout {
                         anchors.margins: 18
                         spacing: 12
 
-                        Label { text: qsTr("Add Scheduled Alert"); font.pixelSize: 16; font.weight: Font.Bold; color: appController.themeTextPrimary }
+                        Label { text: qsTr("Add Scheduled Alert"); font.pixelSize: 16; font.weight: Font.Bold; color: themeManager.textPrimaryColor }
 
                         TextField { id: schedTitle; Layout.fillWidth: true; implicitHeight: 42; font.pixelSize: 13; placeholderText: qsTr("Reminder title (e.g. Stretch Break)") }
                         TextField { id: schedBody; Layout.fillWidth: true; implicitHeight: 42; font.pixelSize: 13; placeholderText: qsTr("Reminder message") }
@@ -615,7 +614,7 @@ ColumnLayout {
                             }
                             background: Rectangle {
                                 radius: 10
-                                color: addSchedBtn.pressed ? appController.themeAccentPressed : appController.themeAccent
+                                color: addSchedBtn.pressed ? themeManager.accentPressedColor : themeManager.accentColor
                             }
                             contentItem: Item {
                                 Row {
@@ -640,8 +639,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: schedListCol.implicitHeight + 36
                     radius: 14
-                    color: appController.themeSurface
-                    border.color: appController.themeBorder
+                    color: themeManager.surfaceColor
+                    border.color: themeManager.borderColor
                     border.width: 1
 
                     ColumnLayout {
@@ -650,13 +649,13 @@ ColumnLayout {
                         anchors.margins: 18
                         spacing: 10
 
-                        Label { text: qsTr("Active Schedules"); font.pixelSize: 15; font.weight: Font.DemiBold; color: appController.themeTextPrimary }
+                        Label { text: qsTr("Active Schedules"); font.pixelSize: 15; font.weight: Font.DemiBold; color: themeManager.textPrimaryColor }
 
                         Label {
                             visible: appController.scheduledAlerts.length === 0
                             text: qsTr("No scheduled alerts yet. Create a reminder above to push alerts automatically.")
                             font.pixelSize: 13
-                            color: appController.themeTextMuted
+                            color: themeManager.textMutedColor
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -671,13 +670,13 @@ ColumnLayout {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    Label { text: modelData.title; font.weight: Font.Medium; color: appController.themeTextPrimary; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Label { text: modelData.title; font.weight: Font.Medium; color: themeManager.textPrimaryColor; elide: Text.ElideRight; Layout.fillWidth: true }
                                     Label {
                                         text: modelData.mode === "interval"
                                               ? qsTr("Every %1 min · %2").arg(modelData.intervalMinutes).arg(modelData.body)
                                               : qsTr("At %1 · %2").arg(modelData.targetTime).arg(modelData.body)
                                         font.pixelSize: 12
-                                        color: appController.themeTextMuted
+                                        color: themeManager.textMutedColor
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
@@ -696,14 +695,14 @@ ColumnLayout {
                                     onClicked: appController.fireScheduledAlertNow(modelData.id)
                                     background: Rectangle {
                                         radius: 8
-                                        color: appController.themeAccentTonal
+                                        color: themeManager.accentTonalColor
                                         opacity: parent.enabled ? 1.0 : 0.45
                                     }
                                     contentItem: Label {
                                         text: qsTr("Send")
                                         font.pixelSize: 13
                                         font.weight: Font.DemiBold
-                                        color: appController.themeAccent
+                                        color: themeManager.accentColor
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                     }
@@ -715,15 +714,15 @@ ColumnLayout {
                                     onClicked: appController.deleteScheduledAlert(modelData.id)
                                     background: Rectangle {
                                         radius: 8
-                                        color: appController.themeSurfaceSubtle
+                                        color: themeManager.surfaceSubtleColor
                                         border.width: 1
-                                        border.color: appController.themeBorder
+                                        border.color: themeManager.borderColor
                                     }
                                     contentItem: Label {
                                         text: qsTr("Delete")
                                         font.pixelSize: 12
                                         font.weight: Font.Medium
-                                        color: appController.themeTextMuted
+                                        color: themeManager.textMutedColor
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                     }
@@ -756,8 +755,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: mirrorCard.implicitHeight + 36
                     radius: 14
-                    color: appController.themeSurface
-                    border.color: appController.themeBorder
+                    color: themeManager.surfaceColor
+                    border.color: themeManager.borderColor
                     border.width: 1
 
                     ColumnLayout {
@@ -773,8 +772,8 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 spacing: 2
-                                Label { text: qsTr("Mirror System Notifications"); font.pixelSize: 15; font.weight: Font.Bold; color: appController.themeTextPrimary; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                                Label { text: appController.osBridgePlatform; font.pixelSize: 12; color: appController.themeTextMuted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                Label { text: qsTr("Mirror System Notifications"); font.pixelSize: 15; font.weight: Font.Bold; color: themeManager.textPrimaryColor; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                Label { text: appController.osBridgePlatform; font.pixelSize: 12; color: themeManager.textMutedColor; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             }
                             FitSwitch {
                                 Layout.alignment: Qt.AlignVCenter
@@ -818,12 +817,12 @@ ColumnLayout {
                                     implicitHeight: 42
                                     implicitWidth: 112
                                     onClicked: appController.refreshOsNotificationPermission()
-                                    background: Rectangle { radius: 10; color: appController.themeSurfaceSubtle; border.width: 1; border.color: appController.themeBorderStrong }
+                                    background: Rectangle { radius: 10; color: themeManager.surfaceSubtleColor; border.width: 1; border.color: themeManager.borderStrongColor }
                                     contentItem: Label {
                                         text: qsTr("Recheck")
                                         font.pixelSize: 13
                                         font.weight: Font.Medium
-                                        color: appController.themeTextPrimary
+                                        color: themeManager.textPrimaryColor
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                     }
@@ -837,8 +836,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     implicitHeight: filterCol.implicitHeight + 36
                     radius: 14
-                    color: appController.themeSurface
-                    border.color: appController.themeBorder
+                    color: themeManager.surfaceColor
+                    border.color: themeManager.borderColor
                     border.width: 1
 
                     ColumnLayout {
@@ -851,7 +850,7 @@ ColumnLayout {
                             text: qsTr("Per-App Mirroring Filters")
                             font.pixelSize: 15
                             font.weight: Font.DemiBold
-                            color: appController.themeTextPrimary
+                            color: themeManager.textPrimaryColor
                         }
 
                         Repeater {
@@ -862,7 +861,7 @@ ColumnLayout {
                                 Label {
                                     text: modelData.displayName
                                     font.pixelSize: 13
-                                    color: appController.themeTextPrimary
+                                    color: themeManager.textPrimaryColor
                                     Layout.fillWidth: true
                                 }
                                 FitSwitch {

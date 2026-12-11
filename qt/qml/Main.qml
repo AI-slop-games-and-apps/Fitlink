@@ -12,10 +12,10 @@ ApplicationWindow {
     visible: true
     title: qsTr("FitLink")
 
-    Material.theme: appController.effectiveDarkTheme ? Material.Dark : Material.Light
-    Material.primary: appController.themeAccent
-    Material.accent: appController.themeAccent
-    Material.background: appController.themeCanvas
+    Material.theme: themeManager.effectiveDarkMode ? Material.Dark : Material.Light
+    Material.primary: themeManager.accentColor
+    Material.accent: themeManager.accentColor
+    Material.background: themeManager.canvasColor
 
     property int currentTab: 0
     readonly property bool isCompact: width < 768
@@ -60,14 +60,14 @@ ApplicationWindow {
             visible: !window.isCompact
             Layout.fillHeight: true
             Layout.preferredWidth: 240
-            color: appController.themeSurface
+            color: themeManager.surfaceColor
 
             Rectangle {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 width: 1
-                color: appController.themeBorder
+                color: themeManager.borderColor
             }
 
             ColumnLayout {
@@ -79,7 +79,7 @@ ApplicationWindow {
                     text: "FitLink"
                     font.pixelSize: 20
                     font.weight: Font.Bold
-                    color: appController.themeTextPrimary
+                    color: themeManager.textPrimaryColor
                     Layout.bottomMargin: 12
                     Layout.leftMargin: 8
                 }
@@ -97,8 +97,8 @@ ApplicationWindow {
                         background: Rectangle {
                             radius: 10
                             color: window.currentTab === index
-                                   ? appController.themeAccentTonal
-                                   : (parent.hovered ? appController.themeSurfaceSubtle : "transparent")
+                                   ? themeManager.accentTonalColor
+                                   : (parent.hovered ? themeManager.surfaceSubtleColor : "transparent")
                         }
                         contentItem: RowLayout {
                             spacing: 12
@@ -106,11 +106,11 @@ ApplicationWindow {
                             FitIcon {
                                 name: modelData.icon
                                 size: 19
-                                color: window.currentTab === index ? appController.themeAccent : appController.themeTextMuted
+                                color: window.currentTab === index ? themeManager.accentColor : themeManager.textMutedColor
                             }
                             Label {
                                 text: modelData.label
-                                color: window.currentTab === index ? appController.themeAccent : appController.themeTextSecondary
+                                color: window.currentTab === index ? themeManager.accentColor : themeManager.textSecondaryColor
                                 font.pixelSize: 14
                                 font.weight: window.currentTab === index ? Font.DemiBold : Font.Medium
                                 verticalAlignment: Text.AlignVCenter
@@ -125,7 +125,7 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
-                    color: appController.themeBorder
+                    color: themeManager.borderColor
                 }
 
                 ColumnLayout {
@@ -138,7 +138,7 @@ ApplicationWindow {
                         text: appController.isConnected ? appController.deviceName : qsTr("No watch paired")
                         font.weight: Font.DemiBold
                         font.pixelSize: 13
-                        color: appController.themeTextPrimary
+                        color: themeManager.textPrimaryColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -153,7 +153,7 @@ ApplicationWindow {
                         font.pixelSize: 12
                         color: appController.isConnected
                                ? "#16A34A"
-                               : (appController.bluetoothAvailable ? appController.themeTextMuted : "#D97706")
+                               : (appController.bluetoothAvailable ? themeManager.textMutedColor : "#D97706")
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -171,14 +171,14 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 60
-                color: appController.themeSurface
+                color: themeManager.surfaceColor
 
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: 1
-                    color: appController.themeBorder
+                    color: themeManager.borderColor
                 }
 
                 RowLayout {
@@ -191,7 +191,7 @@ ApplicationWindow {
                         text: window.navItems[window.currentTab].label
                         font.pixelSize: window.isCompact ? 17 : 18
                         font.weight: Font.DemiBold
-                        color: appController.themeTextPrimary
+                        color: themeManager.textPrimaryColor
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                     }
@@ -204,22 +204,22 @@ ApplicationWindow {
                         implicitWidth: 38
                         implicitHeight: 38
                         ToolTip.visible: hovered
-                        ToolTip.text: appController.effectiveDarkTheme ? qsTr("Switch to Default Light Theme") : qsTr("Switch to Dark Theme")
-                        onClicked: appController.toggleDarkTheme()
+                        ToolTip.text: themeManager.effectiveDarkMode ? qsTr("Switch to Default Light Theme") : qsTr("Switch to Dark Theme")
+                        onClicked: themeManager.toggleDarkMode()
                         background: Rectangle {
                             radius: 10
                             color: themeToggleBtn.pressed
-                                   ? appController.themeSurfaceMuted
-                                   : (themeToggleBtn.hovered ? appController.themeSurfaceSubtle : appController.themeSurface)
+                                   ? themeManager.surfaceMutedColor
+                                   : (themeToggleBtn.hovered ? themeManager.surfaceSubtleColor : themeManager.surfaceColor)
                             border.width: 1
-                            border.color: appController.themeBorderStrong
+                            border.color: themeManager.borderStrongColor
                         }
                         contentItem: Item {
                             FitIcon {
                                 anchors.centerIn: parent
-                                name: appController.effectiveDarkTheme ? "sun" : "moon"
+                                name: themeManager.effectiveDarkMode ? "sun" : "moon"
                                 size: 17
-                                color: appController.themeTextSecondary
+                                color: themeManager.textSecondaryColor
                             }
                         }
                     }
@@ -237,17 +237,17 @@ ApplicationWindow {
                         background: Rectangle {
                             radius: 10
                             color: settingsBtn.pressed
-                                   ? appController.themeSurfaceMuted
-                                   : (settingsBtn.hovered ? appController.themeSurfaceSubtle : appController.themeSurface)
+                                   ? themeManager.surfaceMutedColor
+                                   : (settingsBtn.hovered ? themeManager.surfaceSubtleColor : themeManager.surfaceColor)
                             border.width: 1
-                            border.color: appController.themeBorderStrong
+                            border.color: themeManager.borderStrongColor
                         }
                         contentItem: Item {
                             FitIcon {
                                 anchors.centerIn: parent
                                 name: "settings"
                                 size: 17
-                                color: appController.themeTextSecondary
+                                color: themeManager.textSecondaryColor
                             }
                         }
                     }
@@ -259,14 +259,14 @@ ApplicationWindow {
                 visible: !appController.bluetoothAvailable
                 Layout.fillWidth: true
                 Layout.preferredHeight: btBannerRow.implicitHeight + 16
-                color: appController.effectiveDarkTheme ? "#2B2110" : "#FFFBEB"
+                color: themeManager.effectiveDarkMode ? "#2B2110" : "#FFFBEB"
 
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: 1
-                    color: appController.effectiveDarkTheme ? "#78350F" : "#FDE68A"
+                    color: themeManager.effectiveDarkMode ? "#78350F" : "#FDE68A"
                 }
 
                 RowLayout {
@@ -281,7 +281,7 @@ ApplicationWindow {
                     Label {
                         text: appController.bluetoothStatusMessage
                         font.pixelSize: 13
-                        color: appController.effectiveDarkTheme ? "#FCD34D" : "#92400E"
+                        color: themeManager.effectiveDarkMode ? "#FCD34D" : "#92400E"
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -320,14 +320,14 @@ ApplicationWindow {
                 visible: window.isCompact
                 Layout.fillWidth: true
                 Layout.preferredHeight: 68
-                color: appController.themeSurface
+                color: themeManager.surfaceColor
 
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
                     height: 1
-                    color: appController.themeBorder
+                    color: themeManager.borderColor
                 }
 
                 RowLayout {
@@ -362,14 +362,14 @@ ApplicationWindow {
                                         height: 30
                                         radius: 15
                                         color: bottomTabBtn.isActive
-                                               ? appController.themeAccentTonal
-                                               : (bottomTabBtn.pressed ? appController.themeSurfaceMuted : "transparent")
+                                               ? themeManager.accentTonalColor
+                                               : (bottomTabBtn.pressed ? themeManager.surfaceMutedColor : "transparent")
 
                                         FitIcon {
                                             anchors.centerIn: parent
                                             name: modelData.icon
                                             size: 20
-                                            color: bottomTabBtn.isActive ? appController.themeAccent : appController.themeTextMuted
+                                            color: bottomTabBtn.isActive ? themeManager.accentColor : themeManager.textMutedColor
                                         }
                                     }
 
@@ -378,7 +378,7 @@ ApplicationWindow {
                                         text: modelData.shortLabel
                                         font.pixelSize: 11
                                         font.weight: bottomTabBtn.isActive ? Font.DemiBold : Font.Medium
-                                        color: bottomTabBtn.isActive ? appController.themeAccent : appController.themeTextMuted
+                                        color: bottomTabBtn.isActive ? themeManager.accentColor : themeManager.textMutedColor
                                     }
                                 }
                             }
@@ -401,9 +401,9 @@ ApplicationWindow {
         width: Math.min(parent.width - 32, Math.max(160, toastMetrics.width + 36))
         height: Math.max(44, toastLabel.implicitHeight + 20)
         radius: 10
-        color: isError ? "#DC2626" : (appController.effectiveDarkTheme ? "#1E293B" : "#0F172A")
-        border.width: appController.effectiveDarkTheme && !isError ? 1 : 0
-        border.color: appController.themeBorderStrong
+        color: isError ? "#DC2626" : (themeManager.effectiveDarkMode ? "#1E293B" : "#0F172A")
+        border.width: themeManager.effectiveDarkMode && !isError ? 1 : 0
+        border.color: themeManager.borderStrongColor
         clip: true
 
         TextMetrics {
