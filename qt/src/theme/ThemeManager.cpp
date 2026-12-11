@@ -54,7 +54,16 @@ bool styleAvailable(const QString &name) {
         }
         return false;
     }
-    return QQuickStyle::availableStyles().contains(name);
+    // Built-in and third-party styles live in <import path>/QtQuick/Controls/<name>/
+    // (QQuickStyle has no public API to list them in Qt 6).
+    const QString rel = QStringLiteral("/QtQuick/Controls/") + name + QStringLiteral("/qmldir");
+    for (const QString &base : qmlImportPaths()) {
+        if (QFileInfo::exists(base + rel)) {
+            return true;
+        }
+    }
+    // Statically linked Qt keeps its QML modules in the resource system.
+    return QFileInfo::exists(QStringLiteral(":/qt-project.org/imports") + rel);
 }
 
 QColor resolveSystemAccentColor() {
@@ -148,6 +157,10 @@ QString ThemeManager::detectDesktopEnvironment() {
 }
 
 QString ThemeManager::resolveStyle() const {
+#if defined(Q_OS_ANDROID)
+    // Android always uses Material: no desktop detection, overrides or style lookups.
+    return kStyleMaterial;
+#else
     // 1. Explicit "force Material" switch always wins.
     if (m_forceMaterial) {
         return kStyleMaterial;
@@ -174,6 +187,7 @@ QString ThemeManager::resolveStyle() const {
     // GNOME/GTK desktops have no Qt Quick Controls style; Material together with the
     // system colour scheme and accent (see useSystemPalette) fits best.
     return kStyleMaterial;
+#endif
 }
 
 void ThemeManager::applyStyle() {
@@ -184,6 +198,9 @@ void ThemeManager::applyStyle() {
 }
 
 QStringList ThemeManager::availableStyles() const {
+#if defined(Q_OS_ANDROID)
+    return {kStyleMaterial};
+#else
     QStringList result;
     for (const QString &s : kSelectableStyles) {
         if (styleAvailable(s)) {
@@ -191,6 +208,7 @@ QStringList ThemeManager::availableStyles() const {
         }
     }
     return result;
+#endif
 }
 
 bool ThemeManager::restartRequired() const {
