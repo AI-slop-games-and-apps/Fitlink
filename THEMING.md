@@ -122,10 +122,10 @@ Because Qt Quick Controls styles cannot be hot-swapped after QML loads, `restart
 
 ### Diagnostics & `journalctl` Logging
 
-`ThemeManager` logs detected desktop, selected Qt Quick Controls style, and active theme/accent at startup using Qt's built-in `qInfo()` logging (automatically captured by `journalctl` on Linux desktop sessions):
+`ThemeManager` logs detected desktop, selected Qt Quick Controls style, and active theme/accent at startup via `qInfo()` and (on Linux) `syslog(LOG_INFO)`, so logs always appear in `journalctl` even when launched from a phone/desktop icon:
 
 ```bash
-journalctl --user -g "\[FitLink\]"
+sudo journalctl -t fitlink -f
 ```
 
 ---

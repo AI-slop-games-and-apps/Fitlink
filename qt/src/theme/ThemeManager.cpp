@@ -14,9 +14,20 @@
 
 #include <algorithm>
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+#include <syslog.h>
+#endif
+
 namespace fitlink {
 
 namespace {
+
+void logTheme(const QString &msg) {
+    qInfo().noquote() << "[FitLink]" << msg;
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    ::syslog(LOG_INFO, "[FitLink] %s", msg.toUtf8().constData());
+#endif
+}
 
 const QString kStyleCutie = QStringLiteral("Cutie");
 const QString kStyleKde = QStringLiteral("org.kde.desktop");
@@ -99,7 +110,10 @@ QColor mixColor(const QColor &base, const QColor &tint, double tintRatio) {
 ThemeManager::ThemeManager(QObject *parent)
     : QObject(parent)
     , m_desktop(detectDesktopEnvironment()) {
-    qInfo() << "[FitLink] Detected desktop:" << m_desktop;
+    logTheme(QStringLiteral("Detected desktop: %1 (XDG_CURRENT_DESKTOP=%2, DESKTOP_SESSION=%3)")
+                 .arg(m_desktop,
+                      qEnvironmentVariable("XDG_CURRENT_DESKTOP"),
+                      qEnvironmentVariable("DESKTOP_SESSION")));
     load();
 
     if (qGuiApp) {
@@ -198,10 +212,12 @@ void ThemeManager::applyStyle() {
     // Controls not implemented by a partial style (e.g. Cutie) fall back to Basic.
     QQuickStyle::setFallbackStyle(kStyleBasic);
 
-    qInfo() << "[FitLink] Style selected:" << m_activeStyle << "available:" << availableStyles();
-    qInfo() << "[FitLink] Theme selected:" << (effectiveDarkMode() ? "dark" : "light")
-            << "palette:" << (m_useSystemPalette ? QStringLiteral("system") : m_colorPaletteId)
-            << "accent:" << accentColor().name();
+    logTheme(QStringLiteral("Style selected: %1 (available: %2)")
+                 .arg(m_activeStyle, availableStyles().join(QStringLiteral(", "))));
+    logTheme(QStringLiteral("Theme selected: %1, palette: %2, accent: %3")
+                 .arg(effectiveDarkMode() ? QStringLiteral("dark") : QStringLiteral("light"),
+                      m_useSystemPalette ? QStringLiteral("system") : m_colorPaletteId,
+                      accentColor().name()));
 }
 
 QStringList ThemeManager::availableStyles() const {
