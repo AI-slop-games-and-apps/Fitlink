@@ -36,7 +36,6 @@ class ThemeManager : public QObject {
     // Style selection (takes effect on next start)
     Q_PROPERTY(QString desktopEnvironment READ desktopEnvironment CONSTANT)
     Q_PROPERTY(QString activeStyle READ activeStyle CONSTANT)
-    Q_PROPERTY(bool usingCutieStyle READ usingCutieStyle CONSTANT)
     Q_PROPERTY(QString styleOverride READ styleOverride WRITE setStyleOverride NOTIFY styleSettingsChanged)
     Q_PROPERTY(bool forceMaterial READ forceMaterial WRITE setForceMaterial NOTIFY styleSettingsChanged)
     Q_PROPERTY(QStringList availableStyles READ availableStyles CONSTANT)
@@ -77,23 +76,12 @@ public:
 
     QString desktopEnvironment() const { return m_desktop; }
     QString activeStyle() const { return m_activeStyle; }
-    bool usingCutieStyle() const { return m_activeStyle == QLatin1String("Cutie"); }
     QString styleOverride() const { return m_styleOverride; }
     void setStyleOverride(const QString &style);
     bool forceMaterial() const { return m_forceMaterial; }
     void setForceMaterial(bool force);
     QStringList availableStyles() const;
     bool restartRequired() const;
-
-    // Fed from QML when the Cutie style is active so FitLink's custom surfaces
-    // match the active Cutie Atmosphere without a compile-time libatmosphere dependency.
-    Q_INVOKABLE void setCutieAtmosphere(const QString &variant,
-                                        const QString &primary,
-                                        const QString &primaryAlpha,
-                                        const QString &secondary,
-                                        const QString &secondaryAlpha,
-                                        const QString &accent,
-                                        const QString &text);
 
 signals:
     void themeChanged();
@@ -104,7 +92,6 @@ protected:
 
 private:
     QString resolveStyle() const;
-    bool useCutiePalette() const;
     void load();
     void save() const;
 
@@ -116,15 +103,6 @@ private:
     bool m_useSystemPalette = false;
     bool m_darkMode = false;
     QString m_colorPaletteId = QStringLiteral("cobalt");
-
-    bool m_hasCutieAtmosphere = false;
-    bool m_cutieDark = true;
-    QColor m_cutiePrimary;
-    QColor m_cutiePrimaryAlpha;
-    QColor m_cutieSecondary;
-    QColor m_cutieSecondaryAlpha;
-    QColor m_cutieAccent;
-    QColor m_cutieText;
 };
 
 } // namespace fitlink

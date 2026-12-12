@@ -10,55 +10,7 @@ ApplicationWindow {
     minimumHeight: 600
     visible: true
     title: qsTr("FitLink")
-    color: themeManager.usingCutieStyle ? "transparent" : themeManager.canvasColor
-
-    palette.window: themeManager.canvasColor
-    palette.windowText: themeManager.textPrimaryColor
-    palette.base: themeManager.surfaceColor
-    palette.text: themeManager.textPrimaryColor
-    palette.button: themeManager.surfaceColor
-    palette.buttonText: themeManager.textPrimaryColor
-    palette.highlight: themeManager.accentColor
-
-    property var _cutieBridge: null
-    Component.onCompleted: {
-        if (themeManager.usingCutieStyle) {
-            try {
-                _cutieBridge = Qt.createQmlObject(
-                    'import QtQuick\n' +
-                    'import Cutie\n' +
-                    'QtObject {\n' +
-                    '    function sync() {\n' +
-                    '        themeManager.setCutieAtmosphere(\n' +
-                    '            Atmosphere.variant,\n' +
-                    '            Atmosphere.primaryColor,\n' +
-                    '            Atmosphere.primaryAlphaColor,\n' +
-                    '            Atmosphere.secondaryColor,\n' +
-                    '            Atmosphere.secondaryAlphaColor,\n' +
-                    '            Atmosphere.accentColor,\n' +
-                    '            Atmosphere.textColor\n' +
-                    '        )\n' +
-                    '    }\n' +
-                    '    property Connections _conn: Connections {\n' +
-                    '        target: Atmosphere\n' +
-                    '        function onVariantChanged() { sync() }\n' +
-                    '        function onPrimaryColorChanged() { sync() }\n' +
-                    '        function onPrimaryAlphaColorChanged() { sync() }\n' +
-                    '        function onSecondaryColorChanged() { sync() }\n' +
-                    '        function onSecondaryAlphaColorChanged() { sync() }\n' +
-                    '        function onAccentColorChanged() { sync() }\n' +
-                    '        function onTextColorChanged() { sync() }\n' +
-                    '    }\n' +
-                    '    Component.onCompleted: sync()\n' +
-                    '}\n',
-                    window,
-                    "CutieAtmosphereBridge"
-                )
-            } catch (e) {
-                console.warn("[FitLink] Failed to load Cutie Atmosphere bridge:", e)
-            }
-        }
-    }
+    color: themeManager.useSystemPalette ? "transparent" : themeManager.canvasColor
 
     property int currentTab: 0
     readonly property bool isCompact: width < 768
