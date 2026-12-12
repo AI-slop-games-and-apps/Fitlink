@@ -1,6 +1,7 @@
 #include "ThemeManager.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
 #include <QEvent>
 #include <QFileInfo>
@@ -98,6 +99,7 @@ QColor mixColor(const QColor &base, const QColor &tint, double tintRatio) {
 ThemeManager::ThemeManager(QObject *parent)
     : QObject(parent)
     , m_desktop(detectDesktopEnvironment()) {
+    qInfo() << "[FitLink] Detected desktop:" << m_desktop;
     load();
 
     if (qGuiApp) {
@@ -195,6 +197,11 @@ void ThemeManager::applyStyle() {
     QQuickStyle::setStyle(m_activeStyle);
     // Controls not implemented by a partial style (e.g. Cutie) fall back to Basic.
     QQuickStyle::setFallbackStyle(kStyleBasic);
+
+    qInfo() << "[FitLink] Style selected:" << m_activeStyle << "available:" << availableStyles();
+    qInfo() << "[FitLink] Theme selected:" << (effectiveDarkMode() ? "dark" : "light")
+            << "palette:" << (m_useSystemPalette ? QStringLiteral("system") : m_colorPaletteId)
+            << "accent:" << accentColor().name();
 }
 
 QStringList ThemeManager::availableStyles() const {
