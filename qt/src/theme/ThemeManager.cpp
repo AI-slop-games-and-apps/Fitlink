@@ -208,6 +208,9 @@ QString ThemeManager::resolveStyle() const {
 
 void ThemeManager::applyStyle() {
     m_activeStyle = resolveStyle();
+    if (m_activeStyle == kStyleMaterial && qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_MATERIAL_THEME")) {
+        qputenv("QT_QUICK_CONTROLS_MATERIAL_THEME", effectiveDarkMode() ? "Dark" : "Light");
+    }
     QQuickStyle::setStyle(m_activeStyle);
     // Controls not implemented by a partial style (e.g. Cutie) fall back to Basic.
     QQuickStyle::setFallbackStyle(kStyleBasic);
@@ -218,6 +221,31 @@ void ThemeManager::applyStyle() {
                  .arg(effectiveDarkMode() ? QStringLiteral("dark") : QStringLiteral("light"),
                       m_useSystemPalette ? QStringLiteral("system") : m_colorPaletteId,
                       accentColor().name()));
+}
+
+bool ThemeManager::useCutiePalette() const {
+    return m_hasCutieAtmosphere && m_activeStyle == kStyleCutie;
+}
+
+void ThemeManager::setCutieAtmosphere(const QString &variant,
+                                      const QString &primary,
+                                      const QString &primaryAlpha,
+                                      const QString &secondary,
+                                      const QString &secondaryAlpha,
+                                      const QString &accent,
+                                      const QString &text) {
+    m_cutieDark = variant.compare(QLatin1String("light"), Qt::CaseInsensitive) != 0;
+    m_cutiePrimary = QColor(primary);
+    m_cutiePrimaryAlpha = QColor(primaryAlpha);
+    m_cutieSecondary = QColor(secondary);
+    m_cutieSecondaryAlpha = QColor(secondaryAlpha);
+    m_cutieAccent = QColor(accent);
+    m_cutieText = QColor(text);
+    m_hasCutieAtmosphere = true;
+
+    logTheme(QStringLiteral("Cutie Atmosphere applied: variant=%1, primary=%2, accent=%3, text=%4")
+                 .arg(variant, primary, accent, text));
+    emit themeChanged();
 }
 
 QStringList ThemeManager::availableStyles() const {
@@ -335,6 +363,9 @@ void ThemeManager::toggleDarkMode() {
 }
 
 bool ThemeManager::effectiveDarkMode() const {
+    if (useCutiePalette()) {
+        return m_cutieDark;
+    }
     if (!m_useSystemPalette) {
         return m_darkMode;
     }
@@ -372,6 +403,9 @@ void ThemeManager::setColorPaletteId(const QString &paletteId) {
 }
 
 QColor ThemeManager::accentColor() const {
+    if (useCutiePalette() && m_cutieAccent.isValid()) {
+        return m_cutieAccent;
+    }
     if (m_useSystemPalette) {
         return resolveSystemAccentColor();
     }
@@ -382,6 +416,9 @@ QColor ThemeManager::accentColor() const {
 }
 
 QColor ThemeManager::accentPressedColor() const {
+    if (useCutiePalette()) {
+        return accentColor().darker(118);
+    }
     if (m_useSystemPalette) {
         return resolveSystemAccentColor().darker(118);
     }
@@ -392,6 +429,11 @@ QColor ThemeManager::accentPressedColor() const {
 }
 
 QColor ThemeManager::accentTonalColor() const {
+    if (useCutiePalette()) {
+        QColor c = accentColor();
+        c.setAlpha(64);
+        return c;
+    }
     const bool dark = effectiveDarkMode();
     if (m_useSystemPalette) {
         QColor c = resolveSystemAccentColor();
@@ -411,6 +453,11 @@ QColor ThemeManager::accentTonalColor() const {
 }
 
 QColor ThemeManager::accentBorderColor() const {
+    if (useCutiePalette()) {
+        QColor c = accentColor();
+        c.setAlpha(140);
+        return c;
+    }
     const bool dark = effectiveDarkMode();
     if (m_useSystemPalette) {
         QColor c = resolveSystemAccentColor();
@@ -430,49 +477,90 @@ QColor ThemeManager::accentBorderColor() const {
 }
 
 QColor ThemeManager::canvasColor() const {
+    if (useCutiePalette()) {
+        return QColor(Qt::transparent);
+    }
     const QColor base = effectiveDarkMode() ? QColor(QStringLiteral("#0B0F17")) : QColor(QStringLiteral("#F6F7F9"));
     return mixColor(base, accentColor(), 0.04);
 }
 
 QColor ThemeManager::surfaceColor() const {
+    if (useCutiePalette()) {
+        if (m_cutieSecondaryAlpha.isValid()) return m_cutieSecondaryAlpha;
+        if (m_cutiePrimaryAlpha.isValid()) return m_cutiePrimaryAlpha;
+    }
     const bool dark = effectiveDarkMode();
     const QColor base = dark ? QColor(QStringLiteral("#121722")) : QColor(QStringLiteral("#FFFFFF"));
     return mixColor(base, accentColor(), dark ? 0.045 : 0.025);
 }
 
 QColor ThemeManager::surfaceSubtleColor() const {
+    if (useCutiePalette()) {
+        if (m_cutiePrimaryAlpha.isValid()) return m_cutiePrimaryAlpha;
+        if (m_cutieSecondaryAlpha.isValid()) return m_cutieSecondaryAlpha;
+    }
     const bool dark = effectiveDarkMode();
     const QColor base = dark ? QColor(QStringLiteral("#181F2C")) : QColor(QStringLiteral("#F8F9FA"));
     return mixColor(base, accentColor(), dark ? 0.06 : 0.045);
 }
 
 QColor ThemeManager::surfaceMutedColor() const {
+    if (useCutiePalette()) {
+        QColor c = m_cutieSecondary.isValid() ? m_cutieSecondary : m_cutiePrimary;
+        if (c.isValid()) {
+            c.setAlpha(180);
+            return c;
+        }
+    }
     const bool dark = effectiveDarkMode();
     const QColor base = dark ? QColor(QStringLiteral("#202938")) : QColor(QStringLiteral("#F1F3F5"));
     return mixColor(base, accentColor(), dark ? 0.075 : 0.06);
 }
 
 QColor ThemeManager::borderColor() const {
+    if (useCutiePalette()) {
+        QColor c = textPrimaryColor();
+        c.setAlpha(38);
+        return c;
+    }
     const bool dark = effectiveDarkMode();
     const QColor base = dark ? QColor(QStringLiteral("#252E3F")) : QColor(QStringLiteral("#E4E7EC"));
     return mixColor(base, accentColor(), dark ? 0.10 : 0.08);
 }
 
 QColor ThemeManager::borderStrongColor() const {
+    if (useCutiePalette()) {
+        QColor c = textPrimaryColor();
+        c.setAlpha(76);
+        return c;
+    }
     const bool dark = effectiveDarkMode();
     const QColor base = dark ? QColor(QStringLiteral("#344055")) : QColor(QStringLiteral("#CFD5DE"));
     return mixColor(base, accentColor(), dark ? 0.10 : 0.08);
 }
 
 QColor ThemeManager::textPrimaryColor() const {
+    if (useCutiePalette() && m_cutieText.isValid()) {
+        return m_cutieText;
+    }
     return effectiveDarkMode() ? QColor(QStringLiteral("#F1F5F9")) : QColor(QStringLiteral("#0F172A"));
 }
 
 QColor ThemeManager::textSecondaryColor() const {
+    if (useCutiePalette()) {
+        QColor c = textPrimaryColor();
+        c.setAlpha(205);
+        return c;
+    }
     return effectiveDarkMode() ? QColor(QStringLiteral("#CBD5E1")) : QColor(QStringLiteral("#475569"));
 }
 
 QColor ThemeManager::textMutedColor() const {
+    if (useCutiePalette()) {
+        QColor c = textPrimaryColor();
+        c.setAlpha(155);
+        return c;
+    }
     return effectiveDarkMode() ? QColor(QStringLiteral("#94A3B8")) : QColor(QStringLiteral("#64748B"));
 }
 
