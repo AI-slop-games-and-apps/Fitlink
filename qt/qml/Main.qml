@@ -10,7 +10,18 @@ ApplicationWindow {
     minimumHeight: 600
     visible: true
     title: qsTr("FitLink")
-    color: themeManager.useSystemPalette ? "transparent" : themeManager.canvasColor
+    color: themeManager.canvasColor
+
+    palette.window: themeManager.canvasColor
+    palette.windowText: themeManager.textPrimaryColor
+    palette.base: themeManager.surfaceColor
+    palette.alternateBase: themeManager.surfaceSubtleColor
+    palette.text: themeManager.textPrimaryColor
+    palette.button: themeManager.surfaceSubtleColor
+    palette.buttonText: themeManager.textPrimaryColor
+    palette.highlight: themeManager.accentColor
+    palette.highlightedText: "#FFFFFF"
+    palette.placeholderText: themeManager.textMutedColor
 
     property int currentTab: 0
     readonly property bool isCompact: width < 768

@@ -13,21 +13,11 @@
 #include <QStyleHints>
 
 #include <algorithm>
-
-#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
-#include <syslog.h>
-#endif
+#include <cmath>
 
 namespace fitlink {
 
 namespace {
-
-void logTheme(const QString &msg) {
-    qInfo().noquote() << "[FitLink]" << msg;
-#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
-    ::syslog(LOG_INFO, "[FitLink] %s", msg.toUtf8().constData());
-#endif
-}
 
 const QString kStyleCutie = QStringLiteral("Cutie");
 const QString kStyleKde = QStringLiteral("org.kde.desktop");
@@ -58,24 +48,21 @@ bool styleAvailable(const QString &name) {
     if (name == kStyleMaterial || name == kStyleBasic) {
         return true;
     }
-    if (name == kStyleKde) {
-        for (const QString &base : qmlImportPaths()) {
-            if (QFileInfo::exists(base + QStringLiteral("/org/kde/desktop/qmldir"))) {
-                return true;
-            }
-        }
-        return false;
-    }
-    // Built-in and third-party styles live in <import path>/QtQuick/Controls/<name>/
-    // (QQuickStyle has no public API to list them in Qt 6).
-    const QString rel = QStringLiteral("/QtQuick/Controls/") + name + QStringLiteral("/qmldir");
+    // Check both built-in (<import path>/QtQuick/Controls/<name>/qmldir) and standalone /
+    // dotted third-party styles (<import path>/<name with '.' as '/'>/qmldir, e.g. Cutie or org/kde/desktop).
+    const QString controlsRel = QStringLiteral("/QtQuick/Controls/") + name + QStringLiteral("/qmldir");
+    QString modulePath = name;
+    modulePath.replace(QLatin1Char('.'), QLatin1Char('/'));
+    const QString directRel = QLatin1Char('/') + modulePath + QStringLiteral("/qmldir");
+
     for (const QString &base : qmlImportPaths()) {
-        if (QFileInfo::exists(base + rel)) {
+        if (QFileInfo::exists(base + controlsRel) || QFileInfo::exists(base + directRel)) {
             return true;
         }
     }
     // Statically linked Qt keeps its QML modules in the resource system.
-    return QFileInfo::exists(QStringLiteral(":/qt-project.org/imports") + rel);
+    return QFileInfo::exists(QStringLiteral(":/qt-project.org/imports") + controlsRel)
+        || QFileInfo::exists(QStringLiteral(":/qt-project.org/imports") + directRel);
 }
 
 QColor resolveSystemAccentColor() {
@@ -110,10 +97,7 @@ QColor mixColor(const QColor &base, const QColor &tint, double tintRatio) {
 ThemeManager::ThemeManager(QObject *parent)
     : QObject(parent)
     , m_desktop(detectDesktopEnvironment()) {
-    logTheme(QStringLiteral("Detected desktop: %1 (XDG_CURRENT_DESKTOP=%2, DESKTOP_SESSION=%3)")
-                 .arg(m_desktop,
-                      qEnvironmentVariable("XDG_CURRENT_DESKTOP"),
-                      qEnvironmentVariable("DESKTOP_SESSION")));
+    qDebug() << "[FitLink] Detected desktop:" << m_desktop;
     load();
 
     if (qGuiApp) {
@@ -208,19 +192,26 @@ QString ThemeManager::resolveStyle() const {
 
 void ThemeManager::applyStyle() {
     m_activeStyle = resolveStyle();
-    if (m_activeStyle == kStyleMaterial && qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_MATERIAL_THEME")) {
-        qputenv("QT_QUICK_CONTROLS_MATERIAL_THEME", effectiveDarkMode() ? "Dark" : "Light");
+    if (m_activeStyle == kStyleMaterial) {
+        if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_MATERIAL_THEME")) {
+            qputenv("QT_QUICK_CONTROLS_MATERIAL_THEME", effectiveDarkMode() ? "Dark" : "Light");
+        }
+        const QByteArray accentHex = accentColor().name().toUtf8();
+        if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_MATERIAL_ACCENT")) {
+            qputenv("QT_QUICK_CONTROLS_MATERIAL_ACCENT", accentHex);
+        }
+        if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_MATERIAL_PRIMARY")) {
+            qputenv("QT_QUICK_CONTROLS_MATERIAL_PRIMARY", accentHex);
+        }
     }
     QQuickStyle::setStyle(m_activeStyle);
     // Controls not implemented by a partial style (e.g. Cutie) fall back to Basic.
     QQuickStyle::setFallbackStyle(kStyleBasic);
 
-    logTheme(QStringLiteral("Style selected: %1 (available: %2)")
-                 .arg(m_activeStyle, availableStyles().join(QStringLiteral(", "))));
-    logTheme(QStringLiteral("Theme selected: %1, palette: %2, accent: %3")
-                 .arg(effectiveDarkMode() ? QStringLiteral("dark") : QStringLiteral("light"),
-                      m_useSystemPalette ? QStringLiteral("system") : m_colorPaletteId,
-                      accentColor().name()));
+    qDebug() << "[FitLink] Style selected:" << m_activeStyle << "available:" << availableStyles();
+    qDebug() << "[FitLink] Theme selected:" << (effectiveDarkMode() ? "dark" : "light")
+             << "palette:" << (m_useSystemPalette ? QStringLiteral("system") : m_colorPaletteId)
+             << "accent:" << accentColor().name();
 }
 
 QStringList ThemeManager::availableStyles() const {
@@ -468,37 +459,53 @@ QColor ThemeManager::surfaceSubtleColor() const {
 }
 
 QColor ThemeManager::surfaceMutedColor() const {
+    const bool dark = effectiveDarkMode();
     if (m_useSystemPalette && qGuiApp) {
+        const QColor surf = surfaceColor();
         const QColor midlight = qGuiApp->palette().color(QPalette::Midlight);
         if (midlight.isValid()) {
-            return midlight;
+            const double diff = midlight.lightnessF() - surf.lightnessF();
+            // On dark themes muted hover fills should be slightly lighter than surface;
+            // on light themes slightly darker. Fall back to a subtle blend if QPalette::Midlight
+            // has poor contrast or inverted direction.
+            if (dark ? (diff >= 0.03 && diff <= 0.18) : (diff <= -0.02 && diff >= -0.15)) {
+                return midlight;
+            }
         }
+        return mixColor(surf, textPrimaryColor(), dark ? 0.09 : 0.06);
     }
-    const bool dark = effectiveDarkMode();
     const QColor base = dark ? QColor(QStringLiteral("#202938")) : QColor(QStringLiteral("#F1F3F5"));
     return mixColor(base, accentColor(), dark ? 0.075 : 0.06);
 }
 
 QColor ThemeManager::borderColor() const {
+    const bool dark = effectiveDarkMode();
     if (m_useSystemPalette && qGuiApp) {
+        const QColor surf = surfaceColor();
         const QColor mid = qGuiApp->palette().color(QPalette::Mid);
-        if (mid.isValid()) {
+        if (mid.isValid() && std::abs(mid.lightnessF() - surf.lightnessF()) >= 0.06) {
             return mid;
         }
+        return mixColor(surf, textPrimaryColor(), dark ? 0.16 : 0.12);
     }
-    const bool dark = effectiveDarkMode();
     const QColor base = dark ? QColor(QStringLiteral("#252E3F")) : QColor(QStringLiteral("#E4E7EC"));
     return mixColor(base, accentColor(), dark ? 0.10 : 0.08);
 }
 
 QColor ThemeManager::borderStrongColor() const {
-    if (m_useSystemPalette && qGuiApp) {
-        const QColor darkRole = qGuiApp->palette().color(QPalette::Dark);
-        if (darkRole.isValid()) {
-            return darkRole;
-        }
-    }
     const bool dark = effectiveDarkMode();
+    if (m_useSystemPalette && qGuiApp) {
+        const QColor surf = surfaceColor();
+        if (!dark) {
+            const QColor darkRole = qGuiApp->palette().color(QPalette::Dark);
+            if (darkRole.isValid() && std::abs(darkRole.lightnessF() - surf.lightnessF()) >= 0.10) {
+                return darkRole;
+            }
+        }
+        // On dark desktop themes QPalette::Dark is often darker than the surface (nearly invisible),
+        // so blend toward WindowText for reliable input/card border contrast.
+        return mixColor(surf, textPrimaryColor(), dark ? 0.26 : 0.20);
+    }
     const QColor base = dark ? QColor(QStringLiteral("#344055")) : QColor(QStringLiteral("#CFD5DE"));
     return mixColor(base, accentColor(), dark ? 0.10 : 0.08);
 }

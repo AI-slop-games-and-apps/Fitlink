@@ -79,7 +79,7 @@ Style selection runs once at startup in `ThemeManager::resolveStyle()`:
      - `kde` → `"org.kde.desktop"` (Breeze) if installed, else `"Fusion"` if installed, else `"Material"`
      - `gtk` / `other` → `"Material"`
 
-Style availability (`styleAvailable()`) checks `QLibraryInfo::QmlImportsPath`, `QML_IMPORT_PATH`, `QML2_IMPORT_PATH`, and static Qt resource paths (`:/qt-project.org/imports`) for selectable styles (`Cutie`, `org.kde.desktop`, `Material`, `Fusion`, `Basic`, `Universal`, `Imagine`). `Material` and `Basic` are always considered available.
+Style availability (`styleAvailable()`) checks `QLibraryInfo::QmlImportsPath`, `QML_IMPORT_PATH`, `QML2_IMPORT_PATH`, and static Qt resource paths (`:/qt-project.org/imports`) for both built-in (`QtQuick/Controls/<name>/qmldir`) and standalone/dotted third-party styles (`<name>/qmldir`, such as `Cutie` or `org/kde/desktop`). `Material` and `Basic` are always considered available.
 
 Because Qt Quick Controls styles cannot be hot-swapped after QML loads, `restartRequired` becomes `true` whenever `resolveStyle() != activeStyle`, prompting the user in Settings to restart FitLink.
 
@@ -88,6 +88,7 @@ Because Qt Quick Controls styles cannot be hot-swapped after QML loads, `restart
 - **Default:** `useSystemPalette` defaults to `true` on `cutie`, `kde`, and `gtk` desktops, and `false` elsewhere (when no saved preference exists).
 - **Dark Mode Resolution (`effectiveDarkMode()`):** When `useSystemPalette` is enabled, checks `QGuiApplication::styleHints()->colorScheme()` (`Qt::ColorScheme::Dark` / `Light`), falling back to `QPalette::Window` lightness `< 0.5`.
 - **Accent Color Resolution (`resolveSystemAccentColor()`):** Reads `QPalette::Accent` on Qt ≥ 6.6 (falling back to `QPalette::Highlight` on Qt 6.5 or when `Accent` is invalid/desaturated). Accepts colors with saturation `≥ 20` and lightness between `35` and `220`; otherwise falls back to Cobalt Blue (`#2563EB`).
+- **System Surface, Border & Text Roles:** When `useSystemPalette` is enabled, `canvasColor`, `surfaceColor`, `surfaceSubtleColor`, `textPrimaryColor`, `textSecondaryColor`, and `textMutedColor` read directly from `QGuiApplication::palette()` (`Window`, `Base`, `AlternateBase`, `WindowText`, and `PlaceholderText`), while `surfaceMutedColor`, `borderColor`, and `borderStrongColor` use `Midlight`/`Mid`/`Dark` with contrast-aware fallbacks so borders and hover fills remain legible on dark desktop themes. When `useSystemPalette` is off, FitLink uses its accent-tinted surface and border ramp.
 - **Live Reactivity:** `ThemeManager` installs an event filter on `qGuiApp` for `QEvent::ApplicationPaletteChange` and connects to `QStyleHints::colorSchemeChanged`, emitting `themeChanged()` automatically whenever OS appearance changes while `useSystemPalette` is active.
 
 ### QML Context API (`themeManager`)
@@ -100,8 +101,8 @@ Because Qt Quick Controls styles cannot be hot-swapped after QML loads, `restart
 | `colorPaletteId` | `QString` (R/W) | `themeChanged` | `"cobalt"`, `"teal"`, `"sage"`, or `"indigo"` (disables `useSystemPalette` when set) |
 | `toggleDarkMode()` | `Q_INVOKABLE` | `themeChanged` | Flips `effectiveDarkMode` and disables `useSystemPalette` |
 | `accentColor`, `accentPressedColor`, `accentTonalColor`, `accentBorderColor` | `QColor` (R) | `themeChanged` | Active accent ramp |
-| `canvasColor`, `surfaceColor`, `surfaceSubtleColor`, `surfaceMutedColor` | `QColor` (R) | `themeChanged` | Accent-tinted surface ramp |
-| `borderColor`, `borderStrongColor` | `QColor` (R) | `themeChanged` | Accent-tinted border ramp |
+| `canvasColor`, `surfaceColor`, `surfaceSubtleColor`, `surfaceMutedColor` | `QColor` (R) | `themeChanged` | Active surface ramp (system `QPalette` or accent-tinted) |
+| `borderColor`, `borderStrongColor` | `QColor` (R) | `themeChanged` | Active border ramp (system `QPalette` with contrast guard or accent-tinted) |
 | `textPrimaryColor`, `textSecondaryColor`, `textMutedColor` | `QColor` (R) | `themeChanged` | Foreground typography ramp |
 | `desktopEnvironment` | `QString` (R) | `CONSTANT` | Detected DE identifier |
 | `activeStyle` | `QString` (R) | `CONSTANT` | Qt Quick Controls style active for this session |
@@ -112,7 +113,7 @@ Because Qt Quick Controls styles cannot be hot-swapped after QML loads, `restart
 
 ### QML Usage & Persistence
 
-- `qt/qml/Main.qml` binds `Material.theme`, `Material.primary`, `Material.accent`, and `Material.background` to `themeManager` so native Material controls stay synchronized with custom components (`FitButton`, `FitSwitch`, `FitComboBox`, `SettingsDialog`, `DeviceScanDialog`, and all views).
+- `qt/qml/Main.qml` sets `ApplicationWindow.color` to `themeManager.canvasColor` and binds standard Qt 6 `ApplicationWindow.palette.*` roles (`window`, `windowText`, `base`, `alternateBase`, `text`, `button`, `buttonText`, `highlight`, `highlightedText`, `placeholderText`) to `themeManager` so native controls across **all** Qt Quick Controls styles stay synchronized live without hard-importing `QtQuick.Controls.Material`. When the `Material` style is selected at startup, `ThemeManager::applyStyle()` also seeds `QT_QUICK_CONTROLS_MATERIAL_THEME`, `QT_QUICK_CONTROLS_MATERIAL_ACCENT`, and `QT_QUICK_CONTROLS_MATERIAL_PRIMARY` if unset in the environment.
 - Settings are persisted via `QSettings` under the `appearance/` group:
   - `appearance/useSystemPalette`
   - `appearance/darkTheme`
@@ -122,10 +123,10 @@ Because Qt Quick Controls styles cannot be hot-swapped after QML loads, `restart
 
 ### Diagnostics & `journalctl` Logging
 
-`ThemeManager` logs detected desktop, selected Qt Quick Controls style, and active theme/accent at startup via `qInfo()` and (on Linux) `syslog(LOG_INFO)`, so logs always appear in `journalctl` even when launched from a phone/desktop icon:
+`ThemeManager` logs detected desktop, selected Qt Quick Controls style, and active theme/accent at startup using `qDebug()`:
 
 ```bash
-sudo journalctl -t fitlink -f
+sudo journalctl -g "\[FitLink\]" -f
 ```
 
 ---
@@ -187,4 +188,4 @@ Update both platforms to keep parity:
 ### Adding a New Semantic Surface or Text Token
 
 1. **Qt 6:** Add a `Q_PROPERTY` (`NOTIFY themeChanged`) and getter to `qt/src/theme/ThemeManager.h` and `ThemeManager.cpp`, using `mixColor()` if the token should carry the subtle accent tint.
-2. **Web:** Add a matching `--fl-*` custom property to both `:root` and `html[data-theme="dark"]` in `src/index.css`.
+2. **Web:** Add a matching `--fl-*` custom property to both `:root` and `html[data-theme="dark"]` in `src/index.css`. 
