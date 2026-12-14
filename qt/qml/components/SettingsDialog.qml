@@ -18,7 +18,67 @@ Popup {
     width: parent ? Math.min(parent.width - (isCompact ? 16 : 48), 440) : 340
     height: parent ? Math.min(parent.height - (isCompact ? 48 : 80), 580) : 520
     x: parent ? Math.round((parent.width - width) / 2) : 0
-    y: parent ? (isCompact ? Math.max(24, parent.height - height - 16) : Math.round((parent.height - height) / 2)) : 0
+    readonly property real restY: parent
+        ? (isCompact ? Math.max(24, parent.height - height - 16) : Math.round((parent.height - height) / 2))
+        : 0
+    readonly property real offscreenY: parent ? parent.height + 24 : 600
+    y: restY
+
+    onRestYChanged: {
+        if (opened) {
+            y = restY
+        }
+    }
+
+    onAboutToShow: {
+        snapBackAnim.stop()
+        y = restY
+    }
+
+    NumberAnimation {
+        id: snapBackAnim
+        target: root
+        property: "y"
+        to: root.restY
+        duration: 200
+        easing.type: Easing.OutCubic
+    }
+
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation {
+                property: "y"
+                from: root.offscreenY
+                to: root.restY
+                duration: 280
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                property: "opacity"
+                from: 0.0
+                to: 1.0
+                duration: 200
+                easing.type: Easing.OutQuad
+            }
+        }
+    }
+
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation {
+                property: "y"
+                to: root.offscreenY
+                duration: 220
+                easing.type: Easing.InCubic
+            }
+            NumberAnimation {
+                property: "opacity"
+                to: 0.0
+                duration: 180
+                easing.type: Easing.InQuad
+            }
+        }
+    }
 
     // 0 = Appearance, 1 = About
     property int activeTab: 0
@@ -107,72 +167,115 @@ Popup {
     contentItem: ColumnLayout {
         spacing: 0
 
-        // Mobile grab handle
+        // Swipe-down drag area covering grab handle + header
         Item {
-            visible: root.isCompact
             Layout.fillWidth: true
-            Layout.preferredHeight: 16
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                width: 40
-                height: 4
-                radius: 2
-                color: themeManager.borderStrongColor
-            }
-        }
+            implicitHeight: headerCol.implicitHeight
 
-        // Header
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 22
-            Layout.rightMargin: 18
-            Layout.topMargin: root.isCompact ? 10 : 20
-            Layout.bottomMargin: 14
-            spacing: 12
+            MouseArea {
+                anchors.fill: parent
+                property real startGlobalY: 0
+                property bool dragging: false
+                onPressed: (mouse) => {
+                    if (!root.parent) return
+                    snapBackAnim.stop()
+                    startGlobalY = mapToItem(root.parent, 0, mouse.y).y
+                    dragging = true
+                }
+                onPositionChanged: (mouse) => {
+                    if (!dragging || !root.parent) return
+                    var curY = mapToItem(root.parent, 0, mouse.y).y
+                    root.y = root.restY + Math.max(0, curY - startGlobalY)
+                }
+                onReleased: {
+                    if (!dragging) return
+                    dragging = false
+                    if (root.y - root.restY > 85) {
+                        root.close()
+                    } else {
+                        snapBackAnim.restart()
+                    }
+                }
+                onCanceled: {
+                    dragging = false
+                    snapBackAnim.restart()
+                }
+            }
 
             ColumnLayout {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                spacing: 2
+                id: headerCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 0
 
-                Label {
-                    text: qsTr("FitLink Settings")
-                    font.pixelSize: 20
-                    font.weight: Font.Bold
-                    color: themeManager.textPrimaryColor
+                // Mobile grab handle
+                Item {
+                    visible: root.isCompact
                     Layout.fillWidth: true
-                    elide: Text.ElideRight
+                    Layout.preferredHeight: 16
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        width: 40
+                        height: 4
+                        radius: 2
+                        color: themeManager.borderStrongColor
+                    }
                 }
-                Label {
-                    text: qsTr("Customize appearance, protocol overview, and license")
-                    font.pixelSize: 12
-                    color: themeManager.textMutedColor
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-            }
 
-            AbstractButton {
-                id: closeBtn
-                padding: 0
-                hoverEnabled: true
-                implicitWidth: 34
-                implicitHeight: 34
-                Layout.alignment: Qt.AlignTop
-                onClicked: root.close()
-                background: Rectangle {
-                    radius: 17
-                    color: closeBtn.pressed
-                           ? themeManager.surfaceMutedColor
-                           : (closeBtn.hovered ? themeManager.surfaceSubtleColor : "transparent")
-                }
-                contentItem: Item {
-                    FitIcon {
-                        anchors.centerIn: parent
-                        name: "close"
-                        size: 18
-                        color: themeManager.textMutedColor
+                // Header
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 22
+                    Layout.rightMargin: 18
+                    Layout.topMargin: root.isCompact ? 10 : 20
+                    Layout.bottomMargin: 14
+                    spacing: 12
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: 2
+
+                        Label {
+                            text: qsTr("FitLink Settings")
+                            font.pixelSize: 20
+                            font.weight: Font.Bold
+                            color: themeManager.textPrimaryColor
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            text: qsTr("Customize appearance, protocol overview, and license")
+                            font.pixelSize: 12
+                            color: themeManager.textMutedColor
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    AbstractButton {
+                        id: closeBtn
+                        padding: 0
+                        hoverEnabled: true
+                        implicitWidth: 34
+                        implicitHeight: 34
+                        Layout.alignment: Qt.AlignTop
+                        onClicked: root.close()
+                        background: Rectangle {
+                            radius: 17
+                            color: closeBtn.pressed
+                                   ? themeManager.surfaceMutedColor
+                                   : (closeBtn.hovered ? themeManager.surfaceSubtleColor : "transparent")
+                        }
+                        contentItem: Item {
+                            FitIcon {
+                                anchors.centerIn: parent
+                                name: "close"
+                                size: 18
+                                color: themeManager.textMutedColor
+                            }
+                        }
                     }
                 }
             }
@@ -436,7 +539,7 @@ Popup {
                         }
                     }
 
-                    // Interface Style (Qt Quick Controls style): detection, override and Material switch
+                    // Interface Style (Qt Quick Controls style): detection and override
                     Rectangle {
                         width: parent.width
                         height: styleCol.implicitHeight + 28
@@ -478,7 +581,6 @@ Popup {
                             FitComboBox {
                                 id: styleCombo
                                 width: parent.width
-                                enabled: !themeManager.forceMaterial
                                 textRole: "label"
                                 valueRole: "value"
                                 model: {
@@ -491,39 +593,6 @@ Popup {
                                 }
                                 currentIndex: Math.max(0, indexOfValue(themeManager.styleOverride))
                                 onActivated: themeManager.styleOverride = currentValue
-                            }
-
-                            RowLayout {
-                                width: parent.width
-                                spacing: 12
-
-                                Column {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    spacing: 3
-
-                                    Label {
-                                        width: parent.width
-                                        text: qsTr("Force Material Theme")
-                                        font.pixelSize: 14
-                                        font.weight: Font.DemiBold
-                                        color: themeManager.textPrimaryColor
-                                        wrapMode: Text.WordWrap
-                                    }
-                                    Label {
-                                        width: parent.width
-                                        text: qsTr("Always use the Material style, ignoring the desktop and the choice above")
-                                        font.pixelSize: 12
-                                        color: themeManager.textMutedColor
-                                        wrapMode: Text.WordWrap
-                                    }
-                                }
-
-                                FitSwitch {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    checked: themeManager.forceMaterial
-                                    onToggled: themeManager.forceMaterial = checked
-                                }
                             }
 
                             Label {

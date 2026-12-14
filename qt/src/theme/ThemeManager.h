@@ -37,7 +37,6 @@ class ThemeManager : public QObject {
     Q_PROPERTY(QString desktopEnvironment READ desktopEnvironment CONSTANT)
     Q_PROPERTY(QString activeStyle READ activeStyle CONSTANT)
     Q_PROPERTY(QString styleOverride READ styleOverride WRITE setStyleOverride NOTIFY styleSettingsChanged)
-    Q_PROPERTY(bool forceMaterial READ forceMaterial WRITE setForceMaterial NOTIFY styleSettingsChanged)
     Q_PROPERTY(QStringList availableStyles READ availableStyles CONSTANT)
     Q_PROPERTY(bool restartRequired READ restartRequired NOTIFY styleSettingsChanged)
 
@@ -78,8 +77,6 @@ public:
     QString activeStyle() const { return m_activeStyle; }
     QString styleOverride() const { return m_styleOverride; }
     void setStyleOverride(const QString &style);
-    bool forceMaterial() const { return m_forceMaterial; }
-    void setForceMaterial(bool force);
     QStringList availableStyles() const;
     bool restartRequired() const;
 
@@ -98,7 +95,6 @@ private:
     QString m_desktop;
     QString m_activeStyle;
     QString m_styleOverride = QStringLiteral("auto");
-    bool m_forceMaterial = false;
 
     bool m_useSystemPalette = false;
     bool m_darkMode = false;

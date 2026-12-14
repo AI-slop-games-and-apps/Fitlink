@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 export type AccentPaletteId = 'cobalt' | 'teal' | 'sage' | 'indigo';
@@ -85,17 +85,40 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
   const [aboutDetail, setAboutDetail] = useState<AboutDetailPage>(null);
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(false);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+    setShown(false);
+    const timer = window.setTimeout(() => {
+      setMounted(false);
+      setAboutDetail(null);
+    }, 230);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  if (!mounted) return null;
 
   const handleClose = () => {
-    setAboutDetail(null);
     onClose();
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className={`fixed inset-0 z-50 flex items-end justify-center bg-black/45 backdrop-blur-[2px] transition-opacity duration-200 sm:items-center sm:p-4 ${
+        shown ? 'opacity-100' : 'opacity-0 pointer-events-none'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="fitlink-settings-title"
@@ -103,7 +126,13 @@ export function SettingsDialog({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#E2E8F0] bg-white shadow-2xl sm:rounded-3xl">
+      <div
+        className={`flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#E2E8F0] bg-white shadow-2xl transition-all sm:rounded-3xl ${
+          shown
+            ? 'translate-y-0 opacity-100 duration-300 ease-out'
+            : 'translate-y-full opacity-0 duration-200 ease-in sm:translate-y-12'
+        }`}
+      >
         {/* Mobile grab handle */}
         <div className="flex justify-center pt-2.5 sm:hidden">
           <div className="h-1 w-10 rounded-full bg-[#CBD5E1]" />

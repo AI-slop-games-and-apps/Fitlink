@@ -161,20 +161,16 @@ QString ThemeManager::resolveStyle() const {
     // Android always uses Material: no desktop detection, overrides or style lookups.
     return kStyleMaterial;
 #else
-    // 1. Explicit "force Material" switch always wins.
-    if (m_forceMaterial) {
-        return kStyleMaterial;
-    }
-    // 2. Explicit user choice in Settings.
+    // 1. Explicit user choice in Settings.
     if (m_styleOverride != QLatin1String("auto") && styleAvailable(m_styleOverride)) {
         return m_styleOverride;
     }
-    // 3. Style chosen by the user through the environment.
+    // 2. Style chosen by the user through the environment.
     const QString envStyle = qEnvironmentVariable("QT_QUICK_CONTROLS_STYLE");
     if (!envStyle.isEmpty()) {
         return envStyle;
     }
-    // 4. Follow the desktop environment.
+    // 3. Follow the desktop environment.
     if (m_desktop == QLatin1String("cutie")) {
         return styleAvailable(kStyleCutie) ? kStyleCutie : kStyleMaterial;
     }
@@ -243,15 +239,6 @@ void ThemeManager::setStyleOverride(const QString &style) {
     emit styleSettingsChanged();
 }
 
-void ThemeManager::setForceMaterial(bool force) {
-    if (m_forceMaterial == force) {
-        return;
-    }
-    m_forceMaterial = force;
-    save();
-    emit styleSettingsChanged();
-}
-
 // ---------------------------------------------------------------------------
 // Persistence
 // ---------------------------------------------------------------------------
@@ -262,7 +249,6 @@ void ThemeManager::load() {
     if (m_styleOverride != QLatin1String("auto") && !kSelectableStyles.contains(m_styleOverride)) {
         m_styleOverride = QStringLiteral("auto");
     }
-    m_forceMaterial = settings.value(QStringLiteral("appearance/forceMaterial"), false).toBool();
 
     // On a native desktop style, follow the system colour scheme and accent by default.
     const bool defaultSystemPalette = (m_desktop == QLatin1String("cutie")
@@ -282,7 +268,6 @@ void ThemeManager::load() {
 void ThemeManager::save() const {
     QSettings settings;
     settings.setValue(QStringLiteral("appearance/styleOverride"), m_styleOverride);
-    settings.setValue(QStringLiteral("appearance/forceMaterial"), m_forceMaterial);
     settings.setValue(QStringLiteral("appearance/useSystemPalette"), m_useSystemPalette);
     settings.setValue(QStringLiteral("appearance/darkTheme"), m_darkMode);
     settings.setValue(QStringLiteral("appearance/colorPaletteId"), m_colorPaletteId);

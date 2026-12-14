@@ -71,10 +71,9 @@ Style selection runs once at startup in `ThemeManager::resolveStyle()`:
 
 - **Android:** Always returns `"Material"` (skips desktop detection, overrides, and filesystem lookups).
 - **Desktop / Linux:** Evaluated in strict priority order:
-  1. **Force Material toggle** (`forceMaterial == true`) → `"Material"`.
-  2. **Explicit Settings override** (`styleOverride != "auto"` and style is installed) → `styleOverride`.
-  3. **Environment variable** (`QT_QUICK_CONTROLS_STYLE` if non-empty) → value from env.
-  4. **Desktop environment auto-detection:**
+  1. **Explicit Settings override** (`styleOverride != "auto"` and style is installed) → `styleOverride`.
+  2. **Environment variable** (`QT_QUICK_CONTROLS_STYLE` if non-empty) → value from env.
+  3. **Desktop environment auto-detection:**
      - `cutie` → `"Cutie"` if installed, otherwise `"Material"`
      - `kde` → `"org.kde.desktop"` (Breeze) if installed, else `"Fusion"` if installed, else `"Material"`
      - `gtk` / `other` → `"Material"`
@@ -107,7 +106,6 @@ Because Qt Quick Controls styles cannot be hot-swapped after QML loads, `restart
 | `desktopEnvironment` | `QString` (R) | `CONSTANT` | Detected DE identifier |
 | `activeStyle` | `QString` (R) | `CONSTANT` | Qt Quick Controls style active for this session |
 | `styleOverride` | `QString` (R/W) | `styleSettingsChanged` | `"auto"` or one of `availableStyles` |
-| `forceMaterial` | `bool` (R/W) | `styleSettingsChanged` | Always force `"Material"` style |
 | `availableStyles` | `QStringList` (R) | `CONSTANT` | Installed styles available in Settings |
 | `restartRequired` | `bool` (R) | `styleSettingsChanged` | `true` when saved style settings differ from `activeStyle` |
 
@@ -119,7 +117,6 @@ Because Qt Quick Controls styles cannot be hot-swapped after QML loads, `restart
   - `appearance/darkTheme`
   - `appearance/colorPaletteId`
   - `appearance/styleOverride`
-  - `appearance/forceMaterial`
 
 ### Diagnostics & `journalctl` Logging
 
@@ -165,7 +162,7 @@ Users can adjust theming from two places on both Web and Qt 6:
    - **Follow System Theme & Accent:** Tracks OS dark/light mode and accent color dynamically.
    - **Color Palette (2×2 Grid):** Selects `Cobalt Blue`, `Deep Teal`, `Pine Sage`, or `Slate Indigo`.
    - **Dark Theme Switch:** Explicitly overrides light/dark mode.
-   - **Interface Style *(Qt 6 only)*:** Displays detected desktop and active style, lets users pick a specific Qt Quick Controls style override or enable **Force Material Theme**, and shows a restart notice when a style change is pending.
+   - **Interface Style *(Qt 6 only)*:** Displays detected desktop and active style, lets users pick **Automatic (follow desktop)** or any installed Qt Quick Controls style (such as `Cutie`, `KDE (Breeze)`, or `Material`), and shows a restart notice when a style change is pending.
 
 **Override Rule:** Selecting a custom palette or toggling Dark Theme manually turns off `useSystemPalette` so the explicit user choice takes effect immediately without fighting the system palette.
 
