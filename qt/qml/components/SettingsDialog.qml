@@ -1,9 +1,14 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 
 Popup {
     id: root
+    property Item blurSource: null
+    readonly property bool useBackdropBlur: root.visible
+                                            && root.blurSource !== null
+                                            && themeManager.activeStyle === "Cutie"
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -73,8 +78,23 @@ Popup {
         bodyFlick.contentY = 0
     }
 
-    Overlay.modal: Rectangle {
-        color: "#73000000"
+    Overlay.modal: Item {
+        MultiEffect {
+            anchors.fill: parent
+            source: root.useBackdropBlur ? root.blurSource : null
+            visible: root.useBackdropBlur
+            blurEnabled: root.useBackdropBlur
+            blur: 1.0
+            blurMax: 40
+            autoPaddingEnabled: false
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            color: root.useBackdropBlur
+                   ? (themeManager.effectiveDarkMode ? "#66000000" : "#40000000")
+                   : "#73000000"
+        }
     }
 
     background: Rectangle {

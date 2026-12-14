@@ -23,7 +23,7 @@ sudo apt update
 sudo apt install -y \
   build-essential cmake ninja-build pkgconf file fakeroot debhelper \
   qt6-base-dev qt6-declarative-dev qt6-connectivity-dev \
-  qml6-module-qtquick qml6-module-qtquick-controls \
+  qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-effects \
   qml6-module-qtquick-layouts qml6-module-qtquick-templates \
   qml6-module-qtquick-window bluez
 ```

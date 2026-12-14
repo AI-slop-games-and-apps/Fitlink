@@ -39,6 +39,7 @@ ApplicationWindow {
 
     SettingsDialog {
         id: settingsDialog
+        blurSource: appContent
     }
 
     Connections {
@@ -57,9 +58,14 @@ ApplicationWindow {
         onTriggered: toastBanner.visible = false
     }
 
-    RowLayout {
+    Rectangle {
+        id: appContent
         anchors.fill: parent
-        spacing: 0
+        color: themeManager.canvasColor
+
+        RowLayout {
+            anchors.fill: parent
+            spacing: 0
 
         // Desktop / Tablet Left Navigation Rail (Debian amd64 / arm64)
         Rectangle {
@@ -392,6 +398,7 @@ ApplicationWindow {
                     }
                 }
             }
+        }
         }
     }
 
