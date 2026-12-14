@@ -19,14 +19,96 @@ ColumnLayout {
         { id: 15,  label: "Other Icon (0x0F)" }
     ]
 
-    TabBar {
-        id: subTabs
-        Layout.fillWidth: true
-        background: Rectangle { color: themeManager.surfaceColor }
+    readonly property bool isCompact: root.width < 460
 
-        TabButton { text: qsTr("Manual Composer"); font.pixelSize: 13 }
-        TabButton { text: qsTr("Scheduled Alerts"); font.pixelSize: 13 }
-        TabButton { text: qsTr("OS Mirroring"); font.pixelSize: 13 }
+    Rectangle {
+        id: subTabs
+        property int currentIndex: 0
+        Layout.fillWidth: true
+        implicitHeight: 46
+        color: themeManager.surfaceColor
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: root.isCompact ? 4 : 16
+            anchors.rightMargin: root.isCompact ? 4 : 16
+            spacing: root.isCompact ? 0 : 4
+
+            Repeater {
+                model: [
+                    qsTr("Manual Composer"),
+                    qsTr("Scheduled Alerts"),
+                    qsTr("OS Mirroring")
+                ]
+
+                delegate: AbstractButton {
+                    id: tabBtn
+                    required property int index
+                    required property string modelData
+                    readonly property bool isSelected: subTabs.currentIndex === index
+
+                    TextMetrics {
+                        id: tabMetrics
+                        font.pixelSize: root.isCompact ? 12 : 13
+                        font.weight: Font.DemiBold
+                        text: tabBtn.modelData
+                    }
+
+                    padding: 0
+                    hoverEnabled: true
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: Math.ceil(tabMetrics.width) + (root.isCompact ? 16 : 28)
+                    Accessible.role: Accessible.PageTab
+                    Accessible.name: modelData
+                    onClicked: subTabs.currentIndex = index
+
+                    background: Item {
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.topMargin: 5
+                            anchors.bottomMargin: 5
+                            anchors.leftMargin: 2
+                            anchors.rightMargin: 2
+                            radius: 8
+                            color: tabBtn.pressed
+                                   ? themeManager.surfaceMutedColor
+                                   : (tabBtn.hovered
+                                      ? themeManager.surfaceSubtleColor
+                                      : (tabBtn.isSelected ? themeManager.accentTonalColor : "transparent"))
+                            opacity: tabBtn.isSelected && !tabBtn.hovered && !tabBtn.pressed ? 0.55 : 1.0
+                        }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: root.isCompact ? 8 : 12
+                            anchors.rightMargin: root.isCompact ? 8 : 12
+                            anchors.bottom: parent.bottom
+                            height: 3
+                            radius: 1.5
+                            color: themeManager.accentColor
+                            visible: tabBtn.isSelected
+                        }
+                    }
+
+                    contentItem: Label {
+                        text: tabBtn.modelData
+                        font.pixelSize: root.isCompact ? 12 : 13
+                        font.weight: tabBtn.isSelected ? Font.DemiBold : Font.Medium
+                        color: tabBtn.isSelected
+                               ? themeManager.accentColor
+                               : (tabBtn.hovered ? themeManager.textPrimaryColor : themeManager.textSecondaryColor)
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        leftPadding: root.isCompact ? 4 : 8
+                        rightPadding: root.isCompact ? 4 : 8
+                    }
+                }
+            }
+        }
     }
 
     Rectangle { Layout.fillWidth: true; height: 1; color: themeManager.borderColor }
