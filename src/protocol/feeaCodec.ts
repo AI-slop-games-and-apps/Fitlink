@@ -1,5 +1,17 @@
 export type ProtocolVersion = 'unknown' | 'v1' | 'v2';
 export type ProtocolPreference = 'auto' | 'v2' | 'v1';
+export type HistoryStepStrategy =
+  | 'feea_81_offset'
+  | 'feea_82_sequential'
+  | 'feea_82_offset'
+  | 'feea_09_offset';
+
+export const HISTORY_STEP_STRATEGIES: HistoryStepStrategy[] = [
+  'feea_81_offset',
+  'feea_82_sequential',
+  'feea_82_offset',
+  'feea_09_offset',
+];
 
 export type NotificationFormat =
   | 'standard'
@@ -86,7 +98,9 @@ export const FEEA_CMD = {
   STOP_SPO2: 0x6c,
   MEASURE_HEART_RATE: 0x6d, // 0x6D start / 0x6E stop single Heart Rate
   STOP_HEART_RATE: 0x6e,
-  GET_TODAY_ACTIVITY: 0x81, // Empty-payload get request for today's steps & distance
+  GET_ACTIVITY_LEGACY: 0x09, // Legacy activity steps/distance command
+  GET_TODAY_ACTIVITY: 0x81, // Empty-payload get request for today's steps & distance (or + 1B dayOffset)
+  GET_PAST_ACTIVITY_BASE: 0x82, // Dedicated past-day opcodes (0x82=yesterday .. 0x87=6d ago, or 0x82 + dayOffset)
   WORKOUT: 0xb2, // sub-cmd: 0x00 list req, 0x01 list resp
   ADVANCED: 0xb9, // sub-commands follow get = set + 0x10
 } as const;
@@ -109,6 +123,8 @@ export const FEEA_SUBCMD = {
 export interface ParsedHealthPacket {
   type: 'none' | 'activity' | 'heartRate' | 'spo2' | 'bloodPressure' | 'battery' | 'watchAction' | 'deviceInfo';
   dayOffset: number;
+  hasExplicitDayOffset: boolean;
+  sourceCommand: number;
   steps: number;
   distanceMeters: number;
   heartRateBpm: number;
@@ -215,6 +231,12 @@ export function describeIncomingFrame(frame: Uint8Array): string {
   )
     return `Heart Rate (${hexCmd})`;
   if (cmd === FEEA_CMD.GET_TODAY_ACTIVITY) return `Steps & Distance (${hexCmd})`;
+  if (cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87 && frame.length >= 11) {
+    return `Past Steps (${hexCmd})`;
+  }
+  if (cmd === FEEA_CMD.GET_ACTIVITY_LEGACY && frame.length >= 8) {
+    return `Activity History (${hexCmd})`;
+  }
   if (cmd === FEEA_CMD.WORKOUT && frame.length >= 6) {
     const sub = frame[5].toString(16).padStart(2, '0').toUpperCase();
     return `Workout (${hexCmd} ${sub})`;
@@ -415,6 +437,53 @@ export function encodeGetTodayActivity(version: 'v1' | 'v2'): Uint8Array {
   return encodeGetCommand(version, FEEA_CMD.GET_TODAY_ACTIVITY);
 }
 
+export function encodeGetHistoryActivity(
+  version: 'v1' | 'v2',
+  dayOffset: number,
+  strategy: HistoryStepStrategy = 'feea_81_offset'
+): Uint8Array {
+  const clampedDay = Math.max(1, Math.min(6, Math.trunc(dayOffset)));
+  switch (strategy) {
+    case 'feea_82_sequential':
+      // Sequential day opcodes: 0x82 (yesterday), 0x83 (2d ago) .. 0x87 (6d ago)
+      return encodeGetCommand(version, (FEEA_CMD.GET_TODAY_ACTIVITY + clampedDay) & 0xff);
+    case 'feea_82_offset':
+      // Dedicated past-activity opcode with 1-byte day offset: FE EA 10/20 06 82 <dayOffset>
+      return framePacket(version, FEEA_CMD.GET_PAST_ACTIVITY_BASE, new Uint8Array([clampedDay]));
+    case 'feea_09_offset':
+      // Legacy activity opcode with 1-byte day offset: FE EA 10/20 06 09 <dayOffset>
+      return framePacket(version, FEEA_CMD.GET_ACTIVITY_LEGACY, new Uint8Array([clampedDay]));
+    case 'feea_81_offset':
+    default:
+      // Standard 0x81 activity opcode with 1-byte day offset: FE EA 10/20 06 81 <dayOffset>
+      return framePacket(version, FEEA_CMD.GET_TODAY_ACTIVITY, new Uint8Array([clampedDay]));
+  }
+}
+
+export function historyStrategyCommandLabel(
+  dayOffset: number,
+  strategy: HistoryStepStrategy
+): string {
+  const clampedDay = Math.max(1, Math.min(6, Math.trunc(dayOffset)));
+  const dayText = clampedDay === 1 ? 'Yesterday' : `${clampedDay}d ago`;
+  switch (strategy) {
+    case 'feea_82_sequential': {
+      const cmdHex = (FEEA_CMD.GET_TODAY_ACTIVITY + clampedDay)
+        .toString(16)
+        .padStart(2, '0')
+        .toUpperCase();
+      return `Get Steps · ${dayText} (0x${cmdHex})`;
+    }
+    case 'feea_82_offset':
+      return `Get Steps · ${dayText} (0x82 0${clampedDay})`;
+    case 'feea_09_offset':
+      return `Get Steps · ${dayText} (0x09 0${clampedDay})`;
+    case 'feea_81_offset':
+    default:
+      return `Get Steps · ${dayText} (0x81 0${clampedDay})`;
+  }
+}
+
 export function encodeMeasureBloodPressure(version: 'v1' | 'v2'): Uint8Array {
   // Verified 0xFEEA Blood Pressure (BP) trigger: FE EA 10/20 06 69 00
   return framePacket(version, FEEA_CMD.MEASURE_BLOOD_PRESSURE, new Uint8Array([0x00]));
@@ -501,6 +570,8 @@ export function parseFee1Activity(value: Uint8Array): ParsedHealthPacket {
   const empty: ParsedHealthPacket = {
     type: 'none',
     dayOffset: 0,
+    hasExplicitDayOffset: false,
+    sourceCommand: 0,
     steps: 0,
     distanceMeters: 0,
     heartRateBpm: 0,
@@ -522,6 +593,7 @@ export function parseFee1Activity(value: Uint8Array): ParsedHealthPacket {
       ...empty,
       type: 'activity',
       dayOffset: 0,
+      hasExplicitDayOffset: true,
       steps: decoded.steps,
       distanceMeters: decoded.distanceMeters,
     };
@@ -535,6 +607,8 @@ export function parseFeeaHealthResponse(frame: Uint8Array): ParsedHealthPacket {
   const empty: ParsedHealthPacket = {
     type: 'none',
     dayOffset: 0,
+    hasExplicitDayOffset: false,
+    sourceCommand: 0,
     steps: 0,
     distanceMeters: 0,
     heartRateBpm: 0,
@@ -585,21 +659,32 @@ export function parseFeeaHealthResponse(frame: Uint8Array): ParsedHealthPacket {
     };
   }
 
-  if ((cmd === FEEA_CMD.GET_TODAY_ACTIVITY || cmd === 0x09) && payload.length >= 3) {
+  const isPrimaryActivityCmd =
+    cmd === FEEA_CMD.GET_TODAY_ACTIVITY || cmd === FEEA_CMD.GET_ACTIVITY_LEGACY;
+  const isSequentialPastActivityCmd =
+    cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87 && payload.length >= 6;
+
+  if ((isPrimaryActivityCmd && payload.length >= 3) || isSequentialPastActivityCmd) {
     let offset = 0;
-    let dayOffset = 0;
+    let dayOffset = isSequentialPastActivityCmd ? cmd - FEEA_CMD.GET_TODAY_ACTIVITY : 0;
+    let hasExplicitDayOffset = cmd >= 0x83 && cmd <= 0x87;
+
     // Only treat byte 0 as a dayOffset when the payload explicitly carries 1 + 6 or 1 + 9 bytes.
     // Standard 6-byte [steps(3), dist(3)] or 9-byte [steps(3), dist(3), cal(3)] payloads start at 0.
     if ((payload.length === 7 || payload.length === 10) && payload[0] <= 6) {
       dayOffset = payload[0];
       offset = 1;
+      hasExplicitDayOffset = true;
     }
+
     const decoded = decodeStepsAndDistance(payload, offset);
     if (decoded) {
       return {
         ...empty,
         type: 'activity',
         dayOffset,
+        hasExplicitDayOffset,
+        sourceCommand: cmd,
         steps: decoded.steps,
         distanceMeters: decoded.distanceMeters,
       };

@@ -32,6 +32,14 @@ BleWatchManager::BleWatchManager(QObject *parent)
     connect(&m_gattOpTimeoutTimer, &QTimer::timeout,
             this, &BleWatchManager::onGattOpTimeout);
 
+    m_historyStartTimer.setSingleShot(true);
+    connect(&m_historyStartTimer, &QTimer::timeout,
+            this, &BleWatchManager::startHistorySync);
+
+    m_historyProbeTimer.setSingleShot(true);
+    connect(&m_historyProbeTimer, &QTimer::timeout,
+            this, &BleWatchManager::onHistoryProbeTimeout);
+
     checkBluetoothAvailability();
 }
 
@@ -334,6 +342,17 @@ void BleWatchManager::cleanupConnection() {
     m_rxAssemblyBuffer.clear();
     m_rxExpectedLength = 0;
     m_discoveredServiceUuids.clear();
+
+    m_historyStartTimer.stop();
+    m_historyProbeTimer.stop();
+    m_historySyncActive = false;
+    m_detectedHistoryStrategy = HistoryStepStrategy::None;
+    m_historyProbeStrategyIdx = 0;
+    m_historyProbeDayOffset = 0;
+    m_pendingHistoryCommand = 0;
+    m_historyDaysReceived = 0;
+    m_lastTodaySteps = -1;
+    m_lastTodayDistance = -1;
 
     auto deleteService = [](QLowEnergyService *&svc) {
         if (svc) {
@@ -1119,7 +1138,54 @@ void BleWatchManager::handleParsedHealth(const ParsedHealthPacket &parsed) {
         return;
     }
     if (parsed.hasSteps) {
-        emit activityDataReceived(parsed.dayOffset, parsed.steps, parsed.distanceMeters);
+        int resolvedDayOffset = parsed.dayOffset;
+
+        if (m_historySyncActive
+            && m_historyProbeDayOffset > 0
+            && !parsed.hasExplicitDayOffset
+            && parsed.sourceCommand == m_pendingHistoryCommand) {
+            // Guard against watches that ignore the trailing dayOffset byte on 0x81 and echo today's total
+            if (parsed.sourceCommand == FeeaCodec::CmdGetTodayActivity
+                && m_historyProbeDayOffset == 1
+                && m_detectedHistoryStrategy == HistoryStepStrategy::None
+                && m_lastTodaySteps > 0
+                && parsed.steps == m_lastTodaySteps
+                && parsed.distanceMeters == m_lastTodayDistance) {
+                m_historyProbeTimer.stop();
+                onHistoryProbeTimeout();
+                return;
+            }
+            resolvedDayOffset = m_historyProbeDayOffset;
+        }
+
+        if (resolvedDayOffset == 0) {
+            m_lastTodaySteps = parsed.steps;
+            m_lastTodayDistance = parsed.distanceMeters;
+        }
+
+        emit activityDataReceived(resolvedDayOffset, parsed.steps, parsed.distanceMeters);
+
+        if (m_historySyncActive && m_historyProbeDayOffset > 0 && resolvedDayOffset == m_historyProbeDayOffset) {
+            m_historyProbeTimer.stop();
+            static const HistoryStepStrategy kStrategies[] = {
+                HistoryStepStrategy::Cmd81DayOffset,
+                HistoryStepStrategy::Cmd82Sequential,
+                HistoryStepStrategy::Cmd82DayOffset,
+                HistoryStepStrategy::Cmd09DayOffset
+            };
+            if (m_detectedHistoryStrategy == HistoryStepStrategy::None
+                && m_historyProbeStrategyIdx >= 0
+                && m_historyProbeStrategyIdx < 4) {
+                m_detectedHistoryStrategy = kStrategies[m_historyProbeStrategyIdx];
+            }
+            m_historyDaysReceived += 1;
+            m_historyProbeDayOffset += 1;
+            if (m_historyProbeDayOffset <= 6) {
+                QTimer::singleShot(90, this, &BleWatchManager::sendNextHistoryProbe);
+            } else {
+                finishHistorySync();
+            }
+        }
     }
     if (parsed.hasHeartRate) {
         emit heartRateReceived(parsed.heartRateBpm);
@@ -1478,6 +1544,12 @@ bool BleWatchManager::requestHealthSync() {
         if (enqueuePacket(FeeaCodec::encodeGetTodayActivity(version), tr("Get Steps & Distance (0x81)"))) {
             sentAny = true;
         }
+        // 3. Automatically probe and fetch previous days' steps (1..6 days ago) once today's reply settles
+        m_historyStartTimer.stop();
+        m_historyProbeTimer.stop();
+        m_historySyncActive = false;
+        m_historyDaysReceived = 0;
+        m_historyStartTimer.start(320);
     }
 
     if (!sentAny) {
@@ -1488,6 +1560,93 @@ bool BleWatchManager::requestHealthSync() {
         }
     }
     return sentAny;
+}
+
+void BleWatchManager::startHistorySync() {
+    if (m_state != ConnectionState::Connected || !m_dataOutChar.isValid()) {
+        finishHistorySync();
+        return;
+    }
+    m_historySyncActive = true;
+    m_historyProbeDayOffset = 1;
+    m_historyProbeStrategyIdx = 0;
+    m_historyDaysReceived = 0;
+    sendNextHistoryProbe();
+}
+
+void BleWatchManager::sendNextHistoryProbe() {
+    if (!m_historySyncActive || m_state != ConnectionState::Connected || !m_dataOutChar.isValid()) {
+        finishHistorySync();
+        return;
+    }
+
+    static const HistoryStepStrategy kStrategies[] = {
+        HistoryStepStrategy::Cmd81DayOffset,
+        HistoryStepStrategy::Cmd82Sequential,
+        HistoryStepStrategy::Cmd82DayOffset,
+        HistoryStepStrategy::Cmd09DayOffset
+    };
+
+    HistoryStepStrategy activeStrategy = m_detectedHistoryStrategy;
+    if (activeStrategy == HistoryStepStrategy::None) {
+        if (m_historyProbeStrategyIdx < 0 || m_historyProbeStrategyIdx >= 4) {
+            finishHistorySync();
+            return;
+        }
+        activeStrategy = kStrategies[m_historyProbeStrategyIdx];
+    }
+
+    const auto version = FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref);
+    const QByteArray packet = FeeaCodec::encodeGetHistoryActivity(version, m_historyProbeDayOffset, activeStrategy);
+    const QString label = FeeaCodec::historyStrategyCommandLabel(m_historyProbeDayOffset, activeStrategy);
+
+    m_pendingHistoryCommand = (packet.size() >= 5) ? static_cast<uint8_t>(packet.at(4)) : 0;
+    if (!enqueuePacket(packet, label)) {
+        finishHistorySync();
+        return;
+    }
+
+    m_historyProbeTimer.start(720);
+}
+
+void BleWatchManager::onHistoryProbeTimeout() {
+    if (!m_historySyncActive) {
+        return;
+    }
+
+    if (m_detectedHistoryStrategy == HistoryStepStrategy::None) {
+        // Still probing dayOffset == 1: advance to next fallback opcode family
+        m_historyProbeStrategyIdx += 1;
+        if (m_historyProbeStrategyIdx < 4) {
+            sendNextHistoryProbe();
+        } else {
+            finishHistorySync();
+        }
+        return;
+    }
+
+    // Strategy already latched: advance to next past day (watch may only keep 2-3 days in flash)
+    m_historyProbeDayOffset += 1;
+    if (m_historyProbeDayOffset <= 6) {
+        sendNextHistoryProbe();
+    } else {
+        finishHistorySync();
+    }
+}
+
+void BleWatchManager::finishHistorySync() {
+    m_historyStartTimer.stop();
+    m_historyProbeTimer.stop();
+    const bool wasActive = m_historySyncActive;
+    const int syncedDays = m_historyDaysReceived;
+    m_historySyncActive = false;
+    m_historyProbeDayOffset = 0;
+    m_pendingHistoryCommand = 0;
+    if (wasActive || syncedDays > 0) {
+        emit healthSyncFinished(syncedDays);
+    } else {
+        emit healthSyncFinished(0);
+    }
 }
 
 bool BleWatchManager::requestHeartRateReading() {

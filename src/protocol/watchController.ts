@@ -11,6 +11,7 @@ import {
   parseFeeaHealthResponse,
   parseStandardHeartRate,
   parseStandardSpo2,
+  type HistoryStepStrategy,
   type ProtocolVersion,
 } from './feeaCodec';
 
@@ -94,6 +95,13 @@ export class WebBleWatchSession {
   private rxExpectedLen = 0;
   private virtual = false;
   private virtualSyncCount = 0;
+  private detectedHistoryStrategy: HistoryStepStrategy | null = null;
+  private pendingHistoryDayOffset = 0;
+  private pendingHistoryCommand = 0;
+  private pendingHistoryTimer: number | null = null;
+  private pendingHistoryResolver: ((matched: boolean) => void) | null = null;
+  private lastTodaySteps = -1;
+  private lastTodayDistance = -1;
 
   onDisconnected?: () => void;
   onBatteryChanged?: (level: number) => void;
@@ -111,6 +119,40 @@ export class WebBleWatchSession {
 
   get hasAlertNotificationService(): boolean {
     return this.newAlertChar !== null;
+  }
+
+  get historyStepStrategy(): HistoryStepStrategy | null {
+    return this.detectedHistoryStrategy;
+  }
+
+  setHistoryStepStrategy(strategy: HistoryStepStrategy | null): void {
+    this.detectedHistoryStrategy = strategy;
+  }
+
+  armHistoryProbe(dayOffset: number, expectedCommand: number, timeoutMs = 680): Promise<boolean> {
+    this.clearHistoryProbe(false);
+    this.pendingHistoryDayOffset = dayOffset;
+    this.pendingHistoryCommand = expectedCommand & 0xff;
+    return new Promise<boolean>((resolve) => {
+      this.pendingHistoryResolver = resolve;
+      this.pendingHistoryTimer = window.setTimeout(() => {
+        this.clearHistoryProbe(false);
+      }, timeoutMs);
+    });
+  }
+
+  clearHistoryProbe(matched = false): void {
+    if (this.pendingHistoryTimer !== null) {
+      window.clearTimeout(this.pendingHistoryTimer);
+      this.pendingHistoryTimer = null;
+    }
+    const resolver = this.pendingHistoryResolver;
+    this.pendingHistoryResolver = null;
+    this.pendingHistoryDayOffset = 0;
+    this.pendingHistoryCommand = 0;
+    if (resolver) {
+      resolver(matched);
+    }
   }
 
   async connectVirtual(modelVariant: 'v2' | 'v1' = 'v2'): Promise<BleConnectionResult> {
@@ -437,13 +479,52 @@ export class WebBleWatchSession {
         return { chunks: chunks.length, ackHex: bytesToHex(responseFrame) };
       }
 
-      if (cmd === FEEA_CMD.GET_TODAY_ACTIVITY) {
-        await new Promise((resolve) => setTimeout(resolve, 220));
-        this.virtualSyncCount += 1;
-        const bump = this.virtualSyncCount * 145;
-        const steps = 7840 + bump;
-        const meters = 5820 + Math.round(bump * 0.74);
+      if (
+        cmd === FEEA_CMD.GET_TODAY_ACTIVITY ||
+        (cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87) ||
+        cmd === FEEA_CMD.GET_ACTIVITY_LEGACY
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 140));
+        const isPastWithOffset =
+          (cmd === FEEA_CMD.GET_TODAY_ACTIVITY ||
+            cmd === FEEA_CMD.GET_PAST_ACTIVITY_BASE ||
+            cmd === FEEA_CMD.GET_ACTIVITY_LEGACY) &&
+          packet.length >= 6 &&
+          packet[5] >= 1 &&
+          packet[5] <= 6;
+        const isSequentialPast =
+          cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87 && packet.length === 5;
+        const dayOffset = isPastWithOffset
+          ? packet[5]
+          : isSequentialPast
+          ? cmd - FEEA_CMD.GET_TODAY_ACTIVITY
+          : 0;
+
+        if (dayOffset === 0) {
+          this.virtualSyncCount += 1;
+          const bump = this.virtualSyncCount * 145;
+          const steps = 7840 + bump;
+          const meters = 5820 + Math.round(bump * 0.74);
+          const payload = new Uint8Array([
+            (steps >> 16) & 0xff,
+            (steps >> 8) & 0xff,
+            steps & 0xff,
+            (meters >> 16) & 0xff,
+            (meters >> 8) & 0xff,
+            meters & 0xff,
+          ]);
+          const responseFrame = framePacket(version, FEEA_CMD.GET_TODAY_ACTIVITY, payload);
+          this.dispatchParsedHealth(parseFeeaHealthResponse(responseFrame));
+          return { chunks: chunks.length, ackHex: bytesToHex(responseFrame) };
+        }
+
+        // Simulated 6-day historical flash buffer on the virtual watch
+        const pastStepsTable = [0, 6420, 8910, 5340, 7210, 9680, 4180];
+        const pastMetersTable = [0, 4815, 6680, 4005, 5410, 7260, 3135];
+        const steps = pastStepsTable[dayOffset] ?? 0;
+        const meters = pastMetersTable[dayOffset] ?? 0;
         const payload = new Uint8Array([
+          dayOffset & 0xff,
           (steps >> 16) & 0xff,
           (steps >> 8) & 0xff,
           steps & 0xff,
@@ -451,7 +532,7 @@ export class WebBleWatchSession {
           (meters >> 8) & 0xff,
           meters & 0xff,
         ]);
-        const responseFrame = framePacket(version, FEEA_CMD.GET_TODAY_ACTIVITY, payload);
+        const responseFrame = framePacket(version, cmd, payload);
         this.dispatchParsedHealth(parseFeeaHealthResponse(responseFrame));
         return { chunks: chunks.length, ackHex: bytesToHex(responseFrame) };
       }
@@ -735,7 +816,38 @@ export class WebBleWatchSession {
 
   private dispatchParsedHealth(parsed: ReturnType<typeof parseFeeaHealthResponse>): void {
     if (parsed.type === 'activity') {
-      this.onActivityDataReceived?.(parsed.dayOffset, parsed.steps, parsed.distanceMeters);
+      let resolvedDayOffset = parsed.dayOffset;
+
+      if (
+        this.pendingHistoryDayOffset > 0 &&
+        !parsed.hasExplicitDayOffset &&
+        parsed.sourceCommand === this.pendingHistoryCommand
+      ) {
+        // Guard against watches that ignore the trailing dayOffset byte on 0x81 and echo today's exact total
+        if (
+          parsed.sourceCommand === FEEA_CMD.GET_TODAY_ACTIVITY &&
+          this.pendingHistoryDayOffset === 1 &&
+          this.detectedHistoryStrategy === null &&
+          this.lastTodaySteps > 0 &&
+          parsed.steps === this.lastTodaySteps &&
+          parsed.distanceMeters === this.lastTodayDistance
+        ) {
+          this.clearHistoryProbe(false);
+          return;
+        }
+        resolvedDayOffset = this.pendingHistoryDayOffset;
+      }
+
+      if (resolvedDayOffset === 0 && parsed.steps >= 0) {
+        this.lastTodaySteps = parsed.steps;
+        this.lastTodayDistance = parsed.distanceMeters;
+      }
+
+      this.onActivityDataReceived?.(resolvedDayOffset, parsed.steps, parsed.distanceMeters);
+
+      if (this.pendingHistoryDayOffset > 0 && resolvedDayOffset === this.pendingHistoryDayOffset) {
+        this.clearHistoryProbe(true);
+      }
     } else if (parsed.type === 'heartRate') {
       this.onHeartRateReceived?.(parsed.heartRateBpm);
     } else if (parsed.type === 'spo2') {
@@ -752,6 +864,10 @@ export class WebBleWatchSession {
   }
 
   private cleanupHandles(): void {
+    this.clearHistoryProbe(false);
+    this.detectedHistoryStrategy = null;
+    this.lastTodaySteps = -1;
+    this.lastTodayDistance = -1;
     this.device = null;
     this.gatt = null;
     this.activityChar = null;

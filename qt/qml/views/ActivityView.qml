@@ -16,6 +16,115 @@ ScrollView {
         return 0
     }
 
+    property bool showHistory: false
+    property int historyYear: appController.currentYear()
+    property int historyMonth: appController.currentMonth()
+    property string selectedHistoryDateKey: ""
+    property var monthlyCells: []
+
+    function refreshMonthlyCells() {
+        var list = appController.monthlyActivity(historyYear, historyMonth)
+        monthlyCells = list
+        // Keep selection valid within the displayed month
+        var found = false
+        for (var i = 0; i < list.length; ++i) {
+            if (!list[i].isPadding && list[i].dateKey === selectedHistoryDateKey) {
+                found = true
+                break
+            }
+        }
+        if (!found) {
+            var fallback = ""
+            for (var j = 0; j < list.length; ++j) {
+                if (!list[j].isPadding && list[j].isToday) {
+                    fallback = list[j].dateKey
+                    break
+                }
+            }
+            if (fallback === "") {
+                for (var k = list.length - 1; k >= 0; --k) {
+                    if (!list[k].isPadding && list[k].hasData) {
+                        fallback = list[k].dateKey
+                        break
+                    }
+                }
+            }
+            if (fallback === "") {
+                for (var m = 0; m < list.length; ++m) {
+                    if (!list[m].isPadding) {
+                        fallback = list[m].dateKey
+                        break
+                    }
+                }
+            }
+            selectedHistoryDateKey = fallback
+        }
+    }
+
+    function isAtCurrentMonth() {
+        return historyYear === appController.currentYear() && historyMonth === appController.currentMonth()
+    }
+
+    function isAtOldestMonth() {
+        var curTotal = appController.currentYear() * 12 + (appController.currentMonth() - 1)
+        var histTotal = historyYear * 12 + (historyMonth - 1)
+        return histTotal <= (curTotal - 11)
+    }
+
+    function stepHistoryMonth(delta) {
+        if (delta > 0 && isAtCurrentMonth()) return
+        if (delta < 0 && isAtOldestMonth()) return
+        var total = historyYear * 12 + (historyMonth - 1) + delta
+        historyYear = Math.floor(total / 12)
+        historyMonth = (total % 12) + 1
+        selectedHistoryDateKey = ""
+        refreshMonthlyCells()
+    }
+
+    function openHistoryView() {
+        historyYear = appController.currentYear()
+        historyMonth = appController.currentMonth()
+        var currentSelected = selectedDayData()
+        selectedHistoryDateKey = currentSelected && currentSelected.dateKey ? currentSelected.dateKey : ""
+        refreshMonthlyCells()
+        showHistory = true
+    }
+
+    function selectedHistoryCellData() {
+        var list = monthlyCells
+        for (var i = 0; i < list.length; ++i) {
+            if (!list[i].isPadding && list[i].dateKey === selectedHistoryDateKey) {
+                return list[i]
+            }
+        }
+        for (var j = 0; j < list.length; ++j) {
+            if (!list[j].isPadding) return list[j]
+        }
+        return { dayFull: "", dateLabel: "", isToday: false, isFuture: false, hasData: false, steps: 0, distanceMeters: 0, goalPercent: 0, metGoal: false }
+    }
+
+    function monthlySummaryText() {
+        var list = monthlyCells
+        var totalSteps = 0
+        var activeDays = 0
+        for (var i = 0; i < list.length; ++i) {
+            if (!list[i].isPadding && list[i].hasData) {
+                totalSteps += list[i].steps
+                activeDays += 1
+            }
+        }
+        return qsTr("%1 steps · %2d").arg(totalSteps.toLocaleString()).arg(activeDays)
+    }
+
+    Component.onCompleted: refreshMonthlyCells()
+
+    Connections {
+        target: appController
+        function onActivityChanged() {
+            root.refreshMonthlyCells()
+        }
+    }
+
     function maxChartMeters() {
         var list = appController.weeklyActivity
         var maxVal = Math.max(appController.dailyDistanceGoalMeters * 1.15, 1000)
@@ -485,52 +594,63 @@ ScrollView {
             }
         }
 
-        // 2. Weekly Distance Bar Chart Card (One interactive bar per day Mon–Sun)
+        // 2. Dual-Page Sliding Card: Mon–Sun Weekly Distance <-> Monthly Step History Calendar
         Rectangle {
+            id: stepsDualCard
             Layout.fillWidth: true
-            implicitHeight: chartCardCol.implicitHeight + 40
+            implicitHeight: Math.max(chartCardCol.implicitHeight, historyCardCol.implicitHeight) + 40
             radius: 14
+            clip: true
             color: themeManager.surfaceColor
             border.color: themeManager.borderColor
             border.width: 1
 
-            ColumnLayout {
-                id: chartCardCol
-                anchors.fill: parent
-                anchors.margins: 20
-                spacing: 16
+            // PAGE 0: Weekly Distance Bar Chart (Mon–Sun)
+            Item {
+                id: weeklyPage
+                width: stepsDualCard.width
+                height: stepsDualCard.height
+                x: root.showHistory ? -stepsDualCard.width : 0
+                opacity: root.showHistory ? 0.0 : 1.0
+                enabled: !root.showHistory
 
-                GridLayout {
-                    Layout.fillWidth: true
-                    columns: root.isNarrow ? 1 : 2
-                    columnSpacing: 12
-                    rowSpacing: 12
+                Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
+                ColumnLayout {
+                    id: chartCardCol
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 16
+
+                    // Header row matching Heart Rate & SpO2 cards (icon + title on left, primary button on far top-right)
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 10
 
                         Rectangle {
-                            width: 34
-                            height: 34
-                            radius: 9
+                            width: 38
+                            height: 38
+                            radius: 10
                             color: themeManager.accentTonalColor
                             FitIcon {
                                 anchors.centerIn: parent
                                 name: "distance"
-                                size: 18
+                                size: 20
                                 color: themeManager.accentColor
                             }
                         }
 
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 2
+                            spacing: 1
                             Label {
                                 text: qsTr("Weekly Distance")
                                 font.pixelSize: 16
                                 font.weight: Font.Bold
                                 color: themeManager.textPrimaryColor
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
                             }
                             Label {
                                 text: qsTr("Total %1 · %2 of 7 goal days")
@@ -538,14 +658,51 @@ ScrollView {
                                       .arg(root.goalDaysCount())
                                 font.pixelSize: 12
                                 color: themeManager.textMutedColor
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        // History Button (slides in the Monthly Step Calendar page)
+                        AbstractButton {
+                            id: openHistoryBtn
+                            padding: 0
+                            hoverEnabled: true
+                            implicitHeight: 42
+                            implicitWidth: Math.max(114, historyBtnRow.implicitWidth + 28)
+                            onClicked: root.openHistoryView()
+                            background: Rectangle {
+                                radius: 10
+                                color: openHistoryBtn.pressed ? themeManager.accentPressedColor : themeManager.accentColor
+                            }
+                            contentItem: Item {
+                                Row {
+                                    id: historyBtnRow
+                                    anchors.centerIn: parent
+                                    spacing: 7
+                                    FitIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: "calendar"
+                                        size: 16
+                                        color: "#FFFFFF"
+                                    }
+                                    Label {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: qsTr("History")
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                        color: "#FFFFFF"
+                                    }
+                                }
                             }
                         }
                     }
 
                     // Touch-friendly Daily goal stepper control
                     RowLayout {
-                        Layout.alignment: root.isNarrow ? Qt.AlignLeft : Qt.AlignRight
+                        Layout.fillWidth: true
                         spacing: 8
+                        Item { Layout.fillWidth: true }
                         Label {
                             text: qsTr("Daily goal:")
                             font.pixelSize: 13
@@ -600,7 +757,6 @@ ScrollView {
                             }
                         }
                     }
-                }
 
                 // 7-day bar plot area with goal reference line
                 Item {
@@ -696,6 +852,8 @@ ScrollView {
                     }
                 }
 
+                Item { Layout.fillHeight: true }
+
                 Rectangle {
                     Layout.fillWidth: true
                     height: 1
@@ -754,6 +912,345 @@ ScrollView {
                             font.pixelSize: 12
                             font.weight: Font.Medium
                             color: (selectedDayFooter.day.hasData && selectedDayFooter.day.distanceMeters >= appController.dailyDistanceGoalMeters) ? "#16A34A" : themeManager.textMutedColor
+                        }
+                    }
+                }
+            }
+            }
+
+            // PAGE 1: Monthly Step History Calendar (Slides in inside the exact same card footprint)
+            Item {
+                id: historyPage
+                width: stepsDualCard.width
+                height: stepsDualCard.height
+                x: root.showHistory ? 0 : stepsDualCard.width
+                opacity: root.showHistory ? 1.0 : 0.0
+                enabled: root.showHistory
+
+                Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                ColumnLayout {
+                    id: historyCardCol
+                    anchors.fill: parent
+                    anchors.margins: 20
+                    spacing: 12
+
+                    // Top Bar: [Back]   [ < ] Month Year [ > ]
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        AbstractButton {
+                            id: historyBackBtn
+                            padding: 0
+                            hoverEnabled: true
+                            implicitWidth: 38
+                            implicitHeight: 38
+                            onClicked: root.showHistory = false
+                            background: Rectangle {
+                                radius: 10
+                                color: historyBackBtn.pressed
+                                       ? themeManager.surfaceMutedColor
+                                       : (historyBackBtn.hovered ? themeManager.surfaceMutedColor : themeManager.surfaceSubtleColor)
+                                border.width: 1
+                                border.color: themeManager.borderStrongColor
+                            }
+                            contentItem: Item {
+                                FitIcon {
+                                    anchors.centerIn: parent
+                                    name: "arrowLeft"
+                                    size: 16
+                                    color: themeManager.textPrimaryColor
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        AbstractButton {
+                            id: prevMonthBtn
+                            padding: 0
+                            hoverEnabled: true
+                            enabled: !root.isAtOldestMonth()
+                            opacity: enabled ? 1.0 : 0.35
+                            implicitWidth: 36
+                            implicitHeight: 36
+                            onClicked: root.stepHistoryMonth(-1)
+                            background: Rectangle {
+                                radius: 10
+                                color: prevMonthBtn.pressed
+                                       ? themeManager.surfaceMutedColor
+                                       : (prevMonthBtn.hovered ? themeManager.surfaceMutedColor : themeManager.surfaceSubtleColor)
+                                border.width: 1
+                                border.color: themeManager.borderStrongColor
+                            }
+                            contentItem: Item {
+                                FitIcon {
+                                    anchors.centerIn: parent
+                                    name: "chevronLeft"
+                                    size: 16
+                                    color: themeManager.textPrimaryColor
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            spacing: 1
+                            Layout.minimumWidth: root.isNarrow ? 120 : 148
+                            Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: appController.monthTitle(root.historyYear, root.historyMonth)
+                                font.pixelSize: root.isNarrow ? 14 : 15
+                                font.weight: Font.Bold
+                                color: themeManager.textPrimaryColor
+                            }
+                            Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: root.monthlySummaryText()
+                                font.pixelSize: 11
+                                color: themeManager.textMutedColor
+                            }
+                        }
+
+                        AbstractButton {
+                            id: nextMonthBtn
+                            padding: 0
+                            hoverEnabled: true
+                            enabled: !root.isAtCurrentMonth()
+                            opacity: enabled ? 1.0 : 0.35
+                            implicitWidth: 36
+                            implicitHeight: 36
+                            onClicked: root.stepHistoryMonth(1)
+                            background: Rectangle {
+                                radius: 10
+                                color: nextMonthBtn.pressed
+                                       ? themeManager.surfaceMutedColor
+                                       : (nextMonthBtn.hovered ? themeManager.surfaceMutedColor : themeManager.surfaceSubtleColor)
+                                border.width: 1
+                                border.color: themeManager.borderStrongColor
+                            }
+                            contentItem: Item {
+                                FitIcon {
+                                    anchors.centerIn: parent
+                                    name: "chevronRight"
+                                    size: 16
+                                    color: themeManager.textPrimaryColor
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        // Right spacer matching Back button width so Month + Arrows stay dead-center
+                        Item {
+                            implicitWidth: 38
+                            implicitHeight: 38
+                        }
+                    }
+
+                    // Weekday Header Row (Mon–Sun)
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: root.isNarrow ? 2 : 6
+
+                        Repeater {
+                            model: [qsTr("Mon"), qsTr("Tue"), qsTr("Wed"), qsTr("Thu"), qsTr("Fri"), qsTr("Sat"), qsTr("Sun")]
+                            delegate: Label {
+                                required property string modelData
+                                Layout.fillWidth: true
+                                text: modelData
+                                horizontalAlignment: Text.AlignHCenter
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: themeManager.textMutedColor
+                            }
+                        }
+                    }
+
+                    // Monthly Calendar Grid: Every Date with Small Progress Ring & Steps Inside
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 7
+                        columnSpacing: root.isNarrow ? 2 : 6
+                        rowSpacing: root.isNarrow ? 4 : 6
+
+                        Repeater {
+                            model: root.monthlyCells
+                            delegate: Item {
+                                id: dayCell
+                                required property var modelData
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: root.isNarrow ? 54 : 58
+
+                                readonly property bool isPad: modelData.isPadding === true
+                                readonly property bool isSelected: !isPad && modelData.dateKey === root.selectedHistoryDateKey
+                                readonly property bool hasData: !isPad && modelData.hasData === true
+                                readonly property bool metGoal: !isPad && modelData.metGoal === true
+                                readonly property bool isToday: !isPad && modelData.isToday === true
+                                readonly property bool isFuture: !isPad && modelData.isFuture === true
+                                readonly property real progressVal: isPad ? 0.0 : modelData.goalProgress
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: !dayCell.isPad
+                                    radius: 10
+                                    color: dayCell.isSelected ? themeManager.accentTonalColor : "transparent"
+                                    opacity: dayCell.isFuture ? 0.42 : 1.0
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.selectedHistoryDateKey = dayCell.modelData.dateKey
+                                    }
+
+                                    Column {
+                                        anchors.centerIn: parent
+                                        spacing: 3
+
+                                        Item {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: root.isNarrow ? 34 : 38
+                                            height: root.isNarrow ? 34 : 38
+
+                                            Canvas {
+                                                id: ringCanvas
+                                                anchors.fill: parent
+                                                antialiasing: true
+                                                renderStrategy: Canvas.Cooperative
+
+                                                property real progress: dayCell.progressVal
+                                                property color trackColor: themeManager.borderStrongColor
+                                                property color strokeColor: dayCell.metGoal
+                                                                            ? "#16A34A"
+                                                                            : (dayCell.hasData ? themeManager.accentColor : "transparent")
+                                                property bool active: dayCell.hasData
+
+                                                onProgressChanged: requestPaint()
+                                                onTrackColorChanged: requestPaint()
+                                                onStrokeColorChanged: requestPaint()
+                                                onActiveChanged: requestPaint()
+                                                onWidthChanged: requestPaint()
+                                                onVisibleChanged: if (visible) requestPaint()
+
+                                                onPaint: {
+                                                    var ctx = getContext("2d")
+                                                    if (!ctx) return
+                                                    ctx.reset()
+                                                    ctx.clearRect(0, 0, width, height)
+
+                                                    var cx = width / 2.0
+                                                    var cy = height / 2.0
+                                                    var lw = 2.8
+                                                    var r = Math.min(cx, cy) - lw
+
+                                                    // Track ring
+                                                    ctx.beginPath()
+                                                    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+                                                    ctx.strokeStyle = trackColor
+                                                    ctx.globalAlpha = active ? 0.35 : 0.45
+                                                    ctx.lineWidth = lw
+                                                    ctx.stroke()
+
+                                                    // Progress arc
+                                                    if (progress > 0.001) {
+                                                        var startAngle = -Math.PI / 2.0
+                                                        var endAngle = startAngle + Math.PI * 2.0 * Math.min(1.0, progress)
+                                                        ctx.beginPath()
+                                                        ctx.arc(cx, cy, r, startAngle, endAngle)
+                                                        ctx.strokeStyle = strokeColor
+                                                        ctx.globalAlpha = 1.0
+                                                        ctx.lineWidth = lw + 0.2
+                                                        ctx.lineCap = "round"
+                                                        ctx.stroke()
+                                                    }
+                                                }
+                                            }
+
+                                            Label {
+                                                anchors.centerIn: parent
+                                                text: dayCell.hasData ? dayCell.modelData.compactSteps : "–"
+                                                font.pixelSize: root.isNarrow ? 9 : 10
+                                                font.weight: dayCell.metGoal ? Font.Bold : (dayCell.hasData ? Font.DemiBold : Font.Normal)
+                                                color: dayCell.metGoal
+                                                       ? "#16A34A"
+                                                       : (dayCell.hasData ? themeManager.textPrimaryColor : themeManager.textMutedColor)
+                                            }
+                                        }
+
+                                        Label {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: dayCell.isPad ? "" : String(dayCell.modelData.dayNumber)
+                                            font.pixelSize: 10
+                                            font.weight: (dayCell.isSelected || dayCell.isToday) ? Font.Bold : Font.Medium
+                                            color: (dayCell.isSelected || dayCell.isToday) ? themeManager.accentColor : themeManager.textMutedColor
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillHeight: true }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 1
+                        color: themeManager.borderColor
+                    }
+
+                    // Selected History Day Detail Footer
+                    GridLayout {
+                        id: historyDayFooter
+                        Layout.fillWidth: true
+                        columns: root.isNarrow ? 1 : 2
+                        columnSpacing: 16
+                        rowSpacing: 4
+                        property var day: root.selectedHistoryCellData()
+
+                        Label {
+                            text: historyDayFooter.day.isToday
+                                  ? qsTr("%1 (%2 · Today)").arg(historyDayFooter.day.dayFull).arg(historyDayFooter.day.dateLabel)
+                                  : qsTr("%1 (%2)").arg(historyDayFooter.day.dayFull).arg(historyDayFooter.day.dateLabel)
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            color: themeManager.textPrimaryColor
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            elide: Text.ElideRight
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: root.isNarrow
+                            Layout.alignment: root.isNarrow ? Qt.AlignLeft : Qt.AlignRight
+                            spacing: 12
+
+                            Label {
+                                text: historyDayFooter.day.hasData
+                                      ? qsTr("%1 steps · %2")
+                                            .arg(historyDayFooter.day.steps.toLocaleString())
+                                            .arg(appController.formatDistanceWithUnit(historyDayFooter.day.distanceMeters))
+                                      : qsTr("No synced steps")
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                color: themeManager.textPrimaryColor
+                            }
+
+                            Item {
+                                visible: root.isNarrow
+                                Layout.fillWidth: true
+                            }
+
+                            Label {
+                                text: !historyDayFooter.day.hasData
+                                      ? (historyDayFooter.day.isFuture ? qsTr("Upcoming") : qsTr("0% of goal"))
+                                      : (historyDayFooter.day.metGoal
+                                         ? qsTr("Goal reached (%1%)").arg(historyDayFooter.day.goalPercent)
+                                         : qsTr("%1% of goal").arg(historyDayFooter.day.goalPercent))
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                color: historyDayFooter.day.metGoal ? "#16A34A" : themeManager.textMutedColor
+                            }
                         }
                     }
                 }

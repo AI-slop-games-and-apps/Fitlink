@@ -270,6 +270,14 @@ Canvas {
             ctx.lineTo(9, 12)
             ctx.lineTo(14.5, 17.5)
             ctx.stroke()
+        } else if (name === "arrowLeft") {
+            ctx.beginPath()
+            ctx.moveTo(19, 12)
+            ctx.lineTo(5, 12)
+            ctx.moveTo(11, 6)
+            ctx.lineTo(5, 12)
+            ctx.lineTo(11, 18)
+            ctx.stroke()
         } else if (name === "close") {
             ctx.beginPath()
             ctx.moveTo(6.5, 6.5)

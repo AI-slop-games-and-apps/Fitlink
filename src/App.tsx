@@ -22,11 +22,13 @@ import {
 import { TimeSyncView } from './components/TimeSyncView';
 import {
   FEEA_DEVICE_INFO_SUBCMD,
+  HISTORY_STEP_STRATEGIES,
   NOTIFICATION_FORMAT_OPTIONS,
   bytesToHex,
   detectProtocolFromManufacturer,
   encodeFindWatch,
   encodeGetDeviceInfo,
+  encodeGetHistoryActivity,
   encodeGetTodayActivity,
   encodeMeasureBloodPressure,
   encodeMeasureHeartRate,
@@ -36,8 +38,10 @@ import {
   encodeSyncTime,
   encodeTimeFormat,
   formatProtocolLabel,
+  historyStrategyCommandLabel,
   maxNotificationTextBytes,
   resolveProtocolVersion,
+  type HistoryStepStrategy,
   type NotificationFormat,
   type ProtocolPreference,
 } from './protocol/feeaCodec';
@@ -147,7 +151,7 @@ function loadPersisted(): PersistedConfig {
                 rawAct.dailyDistanceGoalMeters >= 1000
                   ? rawAct.dailyDistanceGoalMeters
                   : 5000,
-              dailyByDate: rawAct.dailyByDate ?? {},
+              dailyByDate: pruneOldDailyRecords(rawAct.dailyByDate ?? {}),
               latestHeartRate:
                 typeof rawAct.latestHeartRate === 'number' ? rawAct.latestHeartRate : null,
               heartRateUpdatedAt: rawAct.heartRateUpdatedAt ?? null,
@@ -214,11 +218,113 @@ function getLocalDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+function pruneOldDailyRecords(
+  records: Record<string, DailyActivityRecord>
+): Record<string, DailyActivityRecord> {
+  const cutoff = new Date();
+  cutoff.setHours(0, 0, 0, 0);
+  cutoff.setDate(cutoff.getDate() - 365);
+  const cutoffKey = getLocalDateKey(cutoff);
+  const cleaned: Record<string, DailyActivityRecord> = {};
+  for (const [key, val] of Object.entries(records)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(key) && key >= cutoffKey && val) {
+      cleaned[key] = {
+        steps: Math.max(0, Math.round(Number(val.steps) || 0)),
+        distanceMeters: Math.max(0, Math.round(Number(val.distanceMeters) || 0)),
+      };
+    }
+  }
+  return cleaned;
+}
+
 function dateOffsetFromToday(dayOffset: number): Date {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() - Math.max(0, Math.min(6, dayOffset)));
   return d;
+}
+
+function buildDemoActivitySeed(variant: 'v2' | 'v1'): Partial<ActivityState> {
+  const dailyByDate: Record<string, DailyActivityRecord> = {};
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  // Realistic multi-month step patterns (0 = rest/unrecorded day to preview empty ring states)
+  const v2Pattern = [
+    7840, 6420, 8910, 5340, 7210, 9680, 4180,
+    8450, 10240, 6180, 7520, 0, 9120, 4950,
+    7890, 6730, 8340, 11420, 5620, 7050, 3840,
+    9280, 6910, 8150, 0, 7420, 10680, 5890,
+    6310, 8760, 7290, 4520, 9840, 7610, 6080,
+    8920, 5240, 7380, 10120, 0, 6840, 8290,
+    7150, 9450, 5780, 6620, 8510, 4890,
+  ];
+  const v1Pattern = [
+    5420, 6840, 4390, 7920, 5180, 8640, 3450,
+    6210, 7580, 4920, 0, 6730, 8290, 5340,
+    7120, 4680, 6050, 9140, 3920, 7450, 5810,
+    6480, 8120, 0, 5290, 7640, 4410, 6890,
+    5760, 7320, 8850, 4120, 6390, 5540, 7810,
+    6120, 0, 4890, 7240, 8430, 5610, 6940,
+    4720, 7590, 6180, 5320, 8040, 4560,
+  ];
+  const pattern = variant === 'v2' ? v2Pattern : v1Pattern;
+
+  for (let offset = 0; offset < pattern.length; offset += 1) {
+    const steps = pattern[offset];
+    if (steps <= 0) continue;
+    const d = new Date(today);
+    d.setDate(today.getDate() - offset);
+    const key = getLocalDateKey(d);
+    // ~0.75 m average stride length
+    const distanceMeters = Math.round(steps * 0.75);
+    dailyByDate[key] = { steps, distanceMeters };
+  }
+
+  const nowShort = formatShortTime();
+  if (variant === 'v2') {
+    return {
+      dailyByDate,
+      latestHeartRate: 72,
+      heartRateUpdatedAt: nowShort,
+      heartRateSamples: [66, 70, 74, 68, 79, 84, 76, 71, 69, 72],
+      latestSpo2: 98,
+      spo2UpdatedAt: nowShort,
+      spo2Samples: [97, 98, 99, 98, 97, 98, 99, 98],
+      latestSystolic: 118,
+      latestDiastolic: 76,
+      bloodPressureUpdatedAt: nowShort,
+      bloodPressureSamples: [
+        { systolic: 116, diastolic: 74 },
+        { systolic: 120, diastolic: 78 },
+        { systolic: 115, diastolic: 75 },
+        { systolic: 119, diastolic: 77 },
+        { systolic: 118, diastolic: 76 },
+      ],
+      lastActivitySyncedAt: nowShort,
+    };
+  }
+
+  return {
+    dailyByDate,
+    latestHeartRate: 76,
+    heartRateUpdatedAt: nowShort,
+    heartRateSamples: [72, 75, 78, 71, 82, 79, 74, 73, 77, 76],
+    latestSpo2: 97,
+    spo2UpdatedAt: nowShort,
+    spo2Samples: [96, 97, 98, 97, 98, 97, 96, 97],
+    latestSystolic: 122,
+    latestDiastolic: 79,
+    bloodPressureUpdatedAt: nowShort,
+    bloodPressureSamples: [
+      { systolic: 120, diastolic: 78 },
+      { systolic: 124, diastolic: 81 },
+      { systolic: 119, diastolic: 77 },
+      { systolic: 123, diastolic: 80 },
+      { systolic: 122, diastolic: 79 },
+    ],
+    lastActivitySyncedAt: nowShort,
+  };
 }
 
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -808,24 +914,83 @@ export default function App() {
       }
       setIsSyncingActivity(true);
       try {
+        const session = sessionRef.current!;
         const resolved =
           protoOverride ??
           resolveProtocolVersion(watch.detectedProtocol, watch.protocolPreference);
         // 1. Read 0xFEE1 directly if the watch exposes a readable activity characteristic
-        const readOk = await sessionRef.current!.readActivity();
-        // 2. Also send the empty-payload 0x81 get request for today's steps & distance
+        const readOk = await session.readActivity();
+        // 2. Send the empty-payload 0x81 get request for today's steps & distance
         const cmdOk = await transmitPacket(
           'Get Steps & Distance (0x81)',
           encodeGetTodayActivity(resolved),
           resolved
         );
+
+        // 3. Automatically probe & sync previous days (yesterday through 6 days ago)
+        let pastDaysSynced = 0;
+        if (cmdOk) {
+          await new Promise((resolve) => setTimeout(resolve, 260));
+          let latchedStrategy: HistoryStepStrategy | null = session.historyStepStrategy;
+
+          const queryPastDay = async (
+            dayOffset: number,
+            strategy: HistoryStepStrategy
+          ): Promise<boolean> => {
+            const packet = encodeGetHistoryActivity(resolved, dayOffset, strategy);
+            const expectedCmd = packet[4] ?? 0;
+            const waitReply = session.armHistoryProbe(dayOffset, expectedCmd, 680);
+            const sent = await transmitPacket(
+              historyStrategyCommandLabel(dayOffset, strategy),
+              packet,
+              resolved
+            );
+            if (!sent) {
+              session.clearHistoryProbe(false);
+              return false;
+            }
+            return waitReply;
+          };
+
+          if (!latchedStrategy) {
+            for (const candidate of HISTORY_STEP_STRATEGIES) {
+              const matched = await queryPastDay(1, candidate);
+              if (matched) {
+                latchedStrategy = candidate;
+                session.setHistoryStepStrategy(candidate);
+                pastDaysSynced += 1;
+                break;
+              }
+            }
+          } else {
+            const matched = await queryPastDay(1, latchedStrategy);
+            if (matched) {
+              pastDaysSynced += 1;
+            }
+          }
+
+          if (latchedStrategy) {
+            for (let dayOffset = 2; dayOffset <= 6; dayOffset += 1) {
+              await new Promise((resolve) => setTimeout(resolve, 90));
+              const matched = await queryPastDay(dayOffset, latchedStrategy);
+              if (matched) {
+                pastDaysSynced += 1;
+              }
+            }
+          }
+        }
+
         if (readOk || cmdOk) {
           setActivityState((prev) => ({
             ...prev,
             lastActivitySyncedAt: formatShortTime(),
           }));
           if (!silent) {
-            showToast('Requested today steps and distance from watch');
+            showToast(
+              pastDaysSynced > 0
+                ? `Synced today + ${pastDaysSynced} previous ${pastDaysSynced === 1 ? 'day' : 'days'} from watch`
+                : 'Requested today & past-day steps from watch'
+            );
           }
         } else if (!silent) {
           showToast('Unable to request steps and distance from watch', true);
@@ -1134,6 +1299,15 @@ export default function App() {
     setIsConnecting(true);
     try {
       const result = await sessionRef.current!.connectVirtual(variant);
+      const demoSeed = buildDemoActivitySeed(variant);
+      setActivityState((prev) => ({
+        ...prev,
+        ...demoSeed,
+        dailyByDate: {
+          ...prev.dailyByDate,
+          ...(demoSeed.dailyByDate ?? {}),
+        },
+      }));
       await finalizeConnection(result);
     } finally {
       setIsConnecting(false);

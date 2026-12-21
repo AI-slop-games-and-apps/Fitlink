@@ -202,6 +202,12 @@ QString FeeaCodec::describeIncomingFrame(const QByteArray &frame) {
     if (cmd == CmdGetTimeFormat) return QStringLiteral("Time Format (%1)").arg(hexCmd);
     if (cmd == CmdGetAlarms) return QStringLiteral("Alarms (%1)").arg(hexCmd);
     if (cmd == CmdGetTodayActivity) return QStringLiteral("Steps & Distance (%1)").arg(hexCmd);
+    if (cmd >= CmdGetPastActivityBase && cmd <= 0x87 && frame.size() >= 11) {
+        return QStringLiteral("Past Steps (%1)").arg(hexCmd);
+    }
+    if (cmd == CmdGetActivityLegacy && frame.size() >= 8) {
+        return QStringLiteral("Activity History (%1)").arg(hexCmd);
+    }
     if (cmd == CmdWatchControl) {
         if (frame.size() >= 6 && static_cast<uint8_t>(frame.at(5)) == WatchActionRejectCall) {
             return QStringLiteral("Reject Call (%1 03)").arg(hexCmd);
@@ -424,6 +430,52 @@ QByteArray FeeaCodec::encodeGetTodayActivity(ProtocolVersion version) {
     return encodeGetCommand(version, CmdGetTodayActivity);
 }
 
+QByteArray FeeaCodec::encodeGetHistoryActivity(ProtocolVersion version,
+                                               int dayOffset,
+                                               HistoryStepStrategy strategy) {
+    const int clampedDay = std::clamp(dayOffset, 1, 6);
+    QByteArray payload;
+    payload.append(static_cast<char>(clampedDay));
+
+    switch (strategy) {
+    case HistoryStepStrategy::Cmd82Sequential:
+        // Sequential day opcodes: 0x82 (yesterday) .. 0x87 (6 days ago)
+        return encodeGetCommand(version, static_cast<uint8_t>(CmdGetTodayActivity + clampedDay));
+    case HistoryStepStrategy::Cmd82DayOffset:
+        // Dedicated past-activity opcode with 1-byte day offset: FE EA 10/20 06 82 <dayOffset>
+        return framePacket(version, CmdGetPastActivityBase, payload);
+    case HistoryStepStrategy::Cmd09DayOffset:
+        // Legacy activity opcode with 1-byte day offset: FE EA 10/20 06 09 <dayOffset>
+        return framePacket(version, CmdGetActivityLegacy, payload);
+    case HistoryStepStrategy::Cmd81DayOffset:
+    default:
+        // Standard 0x81 activity opcode with 1-byte day offset: FE EA 10/20 06 81 <dayOffset>
+        return framePacket(version, CmdGetTodayActivity, payload);
+    }
+}
+
+QString FeeaCodec::historyStrategyCommandLabel(int dayOffset, HistoryStepStrategy strategy) {
+    const int clampedDay = std::clamp(dayOffset, 1, 6);
+    const QString dayText = (clampedDay == 1)
+        ? QStringLiteral("Yesterday")
+        : QStringLiteral("%1d ago").arg(clampedDay);
+
+    switch (strategy) {
+    case HistoryStepStrategy::Cmd82Sequential: {
+        const uint8_t cmd = static_cast<uint8_t>(CmdGetTodayActivity + clampedDay);
+        return QStringLiteral("Get Steps · %1 (0x%2)")
+            .arg(dayText, QStringLiteral("%1").arg(cmd, 2, 16, QLatin1Char('0')).toUpper());
+    }
+    case HistoryStepStrategy::Cmd82DayOffset:
+        return QStringLiteral("Get Steps · %1 (0x82 0%2)").arg(dayText).arg(clampedDay);
+    case HistoryStepStrategy::Cmd09DayOffset:
+        return QStringLiteral("Get Steps · %1 (0x09 0%2)").arg(dayText).arg(clampedDay);
+    case HistoryStepStrategy::Cmd81DayOffset:
+    default:
+        return QStringLiteral("Get Steps · %1 (0x81 0%2)").arg(dayText).arg(clampedDay);
+    }
+}
+
 QByteArray FeeaCodec::encodeMeasureHeartRate(ProtocolVersion version) {
     // Heart Rate trigger: FE EA 10/20 06 6D 00
     QByteArray payload;
@@ -472,6 +524,7 @@ ParsedHealthPacket FeeaCodec::parseFee1Activity(const QByteArray &value) {
         out.hasDistanceMeters = true;
         out.distanceMeters = dist;
         out.dayOffset = 0;
+        out.hasExplicitDayOffset = true;
         return out;
     }
 
@@ -493,6 +546,7 @@ ParsedHealthPacket FeeaCodec::parseFee1Activity(const QByteArray &value) {
             out.hasDistanceMeters = true;
             out.distanceMeters = static_cast<int>(std::lround(chosen * 0.75));
             out.dayOffset = 0;
+            out.hasExplicitDayOffset = true;
             return out;
         }
     } else if (value.size() == 3 && decodeStepsAndDistance(value, 0, steps, dist)) {
@@ -502,6 +556,7 @@ ParsedHealthPacket FeeaCodec::parseFee1Activity(const QByteArray &value) {
         out.hasDistanceMeters = true;
         out.distanceMeters = dist;
         out.dayOffset = 0;
+        out.hasExplicitDayOffset = true;
         return out;
     }
 
@@ -522,12 +577,19 @@ ParsedHealthPacket FeeaCodec::parseFeeaHealthResponse(const QByteArray &frame) {
     const uint8_t cmd = static_cast<uint8_t>(frame.at(4));
     const QByteArray payload = frame.mid(5);
 
-    if ((cmd == CmdGetTodayActivity || cmd == 0x09) && payload.size() >= 3) {
+    const bool isPrimaryActivityCmd = (cmd == CmdGetTodayActivity || cmd == CmdGetActivityLegacy);
+    const bool isSequentialPastActivityCmd = (cmd >= CmdGetPastActivityBase && cmd <= 0x87 && payload.size() >= 6);
+
+    if ((isPrimaryActivityCmd && payload.size() >= 3) || isSequentialPastActivityCmd) {
         int offset = 0;
+        out.dayOffset = isSequentialPastActivityCmd ? static_cast<int>(cmd - CmdGetTodayActivity) : 0;
+        out.hasExplicitDayOffset = (cmd >= 0x83 && cmd <= 0x87);
+        out.sourceCommand = cmd;
         // Only treat byte 0 as dayOffset when payload is 7 (1+6) or 10 (1+9) bytes;
         // 6-byte [steps_3B, dist_3B] and 9-byte [steps_3B, dist_3B, cal_3B] start at offset 0.
         if ((payload.size() == 7 || payload.size() == 10) && static_cast<uint8_t>(payload.at(0)) <= 6) {
             out.dayOffset = static_cast<uint8_t>(payload.at(0));
+            out.hasExplicitDayOffset = true;
             offset = 1;
         }
         int steps = 0;

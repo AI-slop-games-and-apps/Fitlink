@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
   Droplets,
   Footprints,
   Gauge,
@@ -40,6 +44,59 @@ interface ActivityViewProps {
 }
 
 const METERS_PER_MILE = 1609.344;
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const CALENDAR_WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const CALENDAR_WEEKDAYS_FULL = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+interface MonthlyCalendarCell {
+  isPadding: boolean;
+  dateKey: string;
+  dayNumber: number;
+  dayFull: string;
+  dateLabel: string;
+  steps: number;
+  distanceMeters: number;
+  hasData: boolean;
+  isToday: boolean;
+  isFuture: boolean;
+  goalProgress: number;
+  goalPercent: number;
+  metGoal: boolean;
+}
+
+function formatCompactSteps(steps: number): string {
+  if (steps <= 0) return '0';
+  if (steps >= 10_000) return `${Math.round(steps / 1000)}k`;
+  if (steps >= 1000) return `${(steps / 1000).toFixed(1)}k`;
+  return String(steps);
+}
+
+function toIsoDateKey(year: number, monthZeroBased: number, day: number): string {
+  const m = String(monthZeroBased + 1).padStart(2, '0');
+  const d = String(day).padStart(2, '0');
+  return `${year}-${m}-${d}`;
+}
 
 function metersToDisplay(meters: number, unit: DistanceUnit, decimals = 2): string {
   const val = unit === 'mi' ? meters / METERS_PER_MILE : meters / 1000;
@@ -136,6 +193,16 @@ export function ActivityView({
     weeklyDays.findIndex((d) => d.isToday)
   );
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(todayIndex);
+  const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
+
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth(); // 0..11
+  const todayIsoKey = toIsoDateKey(currentYear, currentMonth, now.getDate());
+
+  const [historyYear, setHistoryYear] = useState<number>(currentYear);
+  const [historyMonth, setHistoryMonth] = useState<number>(currentMonth);
+  const [selectedHistoryKey, setSelectedHistoryKey] = useState<string>(todayIsoKey);
 
   useEffect(() => {
     if (selectedDayIdx >= weeklyDays.length) {
@@ -145,7 +212,115 @@ export function ActivityView({
 
   const unit = activity.distanceUnit;
   const goalMeters = Math.max(1000, activity.dailyDistanceGoalMeters);
+  const dailyStepGoal = Math.max(1000, Math.round(goalMeters / 0.75));
   const selectedDay = weeklyDays[selectedDayIdx] ?? weeklyDays[todayIndex] ?? weeklyDays[0];
+
+  const isAtCurrentMonth = historyYear === currentYear && historyMonth === currentMonth;
+  const minHistoryDate = new Date(currentYear, currentMonth - 11, 1);
+  const isAtOldestMonth =
+    historyYear < minHistoryDate.getFullYear() ||
+    (historyYear === minHistoryDate.getFullYear() && historyMonth <= minHistoryDate.getMonth());
+
+  const monthCells = useMemo<MonthlyCalendarCell[]>(() => {
+    const first = new Date(historyYear, historyMonth, 1);
+    const daysInMonth = new Date(historyYear, historyMonth + 1, 0).getDate();
+    const leadingEmpty = (first.getDay() + 6) % 7; // Monday = 0 .. Sunday = 6
+    const cells: MonthlyCalendarCell[] = [];
+
+    for (let i = 0; i < leadingEmpty; i += 1) {
+      cells.push({
+        isPadding: true,
+        dateKey: `pad-${i}`,
+        dayNumber: 0,
+        dayFull: '',
+        dateLabel: '',
+        steps: 0,
+        distanceMeters: 0,
+        hasData: false,
+        isToday: false,
+        isFuture: false,
+        goalProgress: 0,
+        goalPercent: 0,
+        metGoal: false,
+      });
+    }
+
+    const shortMonth = MONTH_NAMES[historyMonth].slice(0, 3);
+    for (let dayNum = 1; dayNum <= daysInMonth; dayNum += 1) {
+      const dateObj = new Date(historyYear, historyMonth, dayNum);
+      const key = toIsoDateKey(historyYear, historyMonth, dayNum);
+      const rec = activity.dailyByDate[key];
+      const steps = rec?.steps ?? 0;
+      const dist = rec?.distanceMeters ?? 0;
+      const hasData = Boolean(rec) && (steps > 0 || dist > 0);
+      const stepRatio = dailyStepGoal > 0 ? steps / dailyStepGoal : 0;
+      const distRatio = goalMeters > 0 ? dist / goalMeters : 0;
+      const rawRatio = dist > 0 ? Math.max(stepRatio, distRatio) : stepRatio;
+      const dowIdx = (dateObj.getDay() + 6) % 7;
+
+      cells.push({
+        isPadding: false,
+        dateKey: key,
+        dayNumber: dayNum,
+        dayFull: CALENDAR_WEEKDAYS_FULL[dowIdx],
+        dateLabel: `${shortMonth} ${dayNum}`,
+        steps,
+        distanceMeters: dist,
+        hasData,
+        isToday: key === todayIsoKey,
+        isFuture: key > todayIsoKey,
+        goalProgress: Math.max(0, Math.min(1, rawRatio)),
+        goalPercent: Math.round(rawRatio * 100),
+        metGoal: hasData && (steps >= dailyStepGoal || dist >= goalMeters),
+      });
+    }
+
+    return cells;
+  }, [activity.dailyByDate, dailyStepGoal, goalMeters, historyMonth, historyYear, todayIsoKey]);
+
+  const monthSummary = useMemo(() => {
+    let totalSteps = 0;
+    let activeDays = 0;
+    let goalDays = 0;
+    for (const c of monthCells) {
+      if (!c.isPadding && c.hasData) {
+        totalSteps += c.steps;
+        activeDays += 1;
+        if (c.metGoal) goalDays += 1;
+      }
+    }
+    return { totalSteps, activeDays, goalDays };
+  }, [monthCells]);
+
+  const selectedHistoryCell = useMemo<MonthlyCalendarCell | null>(() => {
+    const exact = monthCells.find((c) => !c.isPadding && c.dateKey === selectedHistoryKey);
+    if (exact) return exact;
+    const todayCell = monthCells.find((c) => !c.isPadding && c.isToday);
+    if (todayCell) return todayCell;
+    const lastWithData = [...monthCells].reverse().find((c) => !c.isPadding && c.hasData);
+    if (lastWithData) return lastWithData;
+    return monthCells.find((c) => !c.isPadding) ?? null;
+  }, [monthCells, selectedHistoryKey]);
+
+  const stepMonth = (delta: -1 | 1) => {
+    if (delta === 1 && isAtCurrentMonth) return;
+    if (delta === -1 && isAtOldestMonth) return;
+    const next = new Date(historyYear, historyMonth + delta, 1);
+    setHistoryYear(next.getFullYear());
+    setHistoryMonth(next.getMonth());
+    if (next.getFullYear() === currentYear && next.getMonth() === currentMonth) {
+      setSelectedHistoryKey(todayIsoKey);
+    } else {
+      setSelectedHistoryKey(toIsoDateKey(next.getFullYear(), next.getMonth(), 1));
+    }
+  };
+
+  const openHistoryPage = () => {
+    setHistoryYear(currentYear);
+    setHistoryMonth(currentMonth);
+    setSelectedHistoryKey(selectedDay?.dateKey || todayIsoKey);
+    setIsHistoryOpen(true);
+  };
 
   const weeklyTotalMeters = weeklyDays.reduce((acc, d) => acc + d.distanceMeters, 0);
   const daysMetGoal = weeklyDays.filter((d) => d.distanceMeters >= goalMeters).length;
@@ -327,45 +502,68 @@ export function ActivityView({
         </div>
       </section>
 
-      {/* 2. Weekly Distance Bar Chart Card (Mon–Sun) */}
-      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 className="text-base font-semibold text-[#0F172A]">Weekly Distance</h3>
-            <p className="mt-0.5 text-xs text-[#64748B] tabular-nums">
-              Weekly total: {metersToDisplay(weeklyTotalMeters, unit, 2)} {unit} · {daysMetGoal}/7
-              {' '}days met daily goal
-            </p>
-          </div>
+      {/* 2. Dual-Page Sliding Card: Mon–Sun Weekly Distance <-> Monthly Step Calendar */}
+      <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white">
+        <div
+          className="flex w-[200%] items-stretch transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
+          style={{ transform: isHistoryOpen ? 'translateX(-50%)' : 'translateX(0%)' }}
+        >
+          {/* PAGE 0: Mon–Sun Weekly Distance Bar Chart */}
+          <div
+            className="flex w-1/2 shrink-0 flex-col justify-between p-5 sm:p-6"
+            aria-hidden={isHistoryOpen}
+          >
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold text-[#0F172A]">Weekly Distance</h3>
+                  <p className="mt-0.5 text-xs text-[#64748B] tabular-nums">
+                    Weekly total: {metersToDisplay(weeklyTotalMeters, unit, 2)} {unit} · {daysMetGoal}/7
+                    {' '}days met daily goal
+                  </p>
+                </div>
 
-          {/* Daily Distance Goal Adjuster */}
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs font-medium text-[#64748B] whitespace-nowrap">
-              Daily Goal
-            </span>
-            <div className="inline-flex h-8 items-center rounded-xl border border-[#CBD5E1] bg-white">
-              <button
-                type="button"
-                onClick={() => stepGoalMeters(-1)}
-                aria-label="Decrease daily distance goal"
-                className="flex h-full w-8 items-center justify-center text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] rounded-l-xl"
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <span className="min-w-[4.5rem] px-2 text-center font-mono text-xs font-semibold text-[#0F172A] tabular-nums whitespace-nowrap">
-                {metersToDisplay(goalMeters, unit, 1)} {unit}
-              </span>
-              <button
-                type="button"
-                onClick={() => stepGoalMeters(1)}
-                aria-label="Increase daily distance goal"
-                className="flex h-full w-8 items-center justify-center text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] rounded-r-xl"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
+                {/* History Button — same top-right position & style as Heart Rate / SpO2 action buttons */}
+                <button
+                  type="button"
+                  onClick={openHistoryPage}
+                  tabIndex={isHistoryOpen ? -1 : 0}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white transition-colors hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] whitespace-nowrap shrink-0"
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>History</span>
+                </button>
+              </div>
+
+              {/* Daily Distance Goal Adjuster */}
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <span className="text-xs font-medium text-[#64748B] whitespace-nowrap">
+                  Daily Goal
+                </span>
+                <div className="inline-flex h-8 items-center rounded-xl border border-[#CBD5E1] bg-white">
+                  <button
+                    type="button"
+                    onClick={() => stepGoalMeters(-1)}
+                    tabIndex={isHistoryOpen ? -1 : 0}
+                    aria-label="Decrease daily distance goal"
+                    className="flex h-full w-8 items-center justify-center text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] rounded-l-xl"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="min-w-[4.5rem] px-2 text-center font-mono text-xs font-semibold text-[#0F172A] tabular-nums whitespace-nowrap">
+                    {metersToDisplay(goalMeters, unit, 1)} {unit}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => stepGoalMeters(1)}
+                    tabIndex={isHistoryOpen ? -1 : 0}
+                    aria-label="Increase daily distance goal"
+                    className="flex h-full w-8 items-center justify-center text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] rounded-r-xl"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
 
         {/* Interactive 7-Day Vertical Bar Chart */}
         <div className="mt-6">
@@ -455,6 +653,8 @@ export function ActivityView({
               })}
             </div>
           </div>
+          </div>
+          </div>
 
           {/* Selected Day Details Footer */}
           {selectedDay && (
@@ -509,6 +709,218 @@ export function ActivityView({
               </div>
             </div>
           )}
+          </div>
+
+          {/* PAGE 1: Monthly Step History Calendar (Same Card Footprint) */}
+          <div
+            className="flex w-1/2 shrink-0 flex-col justify-between p-5 sm:p-6"
+            aria-hidden={!isHistoryOpen}
+          >
+            <div>
+              {/* Top Calendar Header: [Back]   [ < ] Month Year [ > ] */}
+              <div className="grid grid-cols-[40px_1fr_40px] items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryOpen(false)}
+                  tabIndex={isHistoryOpen ? 0 : -1}
+                  aria-label="Back to weekly activity"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] text-[#0F172A] transition-colors hover:bg-[#F1F5F9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+
+                <div className="flex items-center justify-center gap-2 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => stepMonth(-1)}
+                    disabled={isAtOldestMonth}
+                    tabIndex={isHistoryOpen ? 0 : -1}
+                    aria-label="Previous month"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] text-[#0F172A] transition-colors hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+
+                  <div className="min-w-[8.5rem] text-center">
+                    <h3 className="text-sm font-semibold text-[#0F172A] sm:text-base whitespace-nowrap">
+                      {MONTH_NAMES[historyMonth]} {historyYear}
+                    </h3>
+                    <p className="text-[11px] text-[#64748B] tabular-nums whitespace-nowrap">
+                      {monthSummary.totalSteps.toLocaleString()} steps · {monthSummary.activeDays}d
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => stepMonth(1)}
+                    disabled={isAtCurrentMonth}
+                    tabIndex={isHistoryOpen ? 0 : -1}
+                    aria-label="Next month"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] text-[#0F172A] transition-colors hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div aria-hidden="true" className="h-10 w-10" />
+              </div>
+
+              {/* Weekday Headers (Mon–Sun) */}
+              <div className="mt-4 grid grid-cols-7 gap-1 text-center sm:gap-2">
+                {CALENDAR_WEEKDAYS.map((wd) => (
+                  <div
+                    key={wd}
+                    className="text-[11px] font-medium text-[#64748B]"
+                  >
+                    {wd}
+                  </div>
+                ))}
+              </div>
+
+              {/* Monthly Calendar Grid: Small Progress Ring + Steps Inside for Every Date */}
+              <div className="mt-2 grid grid-cols-7 gap-1 sm:gap-1.5">
+                {monthCells.map((cell) => {
+                  if (cell.isPadding) {
+                    return <div key={cell.dateKey} className="h-[54px] sm:h-[58px]" aria-hidden="true" />;
+                  }
+
+                  const isSelected = selectedHistoryCell?.dateKey === cell.dateKey;
+                  const ringRadius = 15;
+                  const ringCircumference = 2 * Math.PI * ringRadius;
+                  const dashOffset = ringCircumference * (1 - cell.goalProgress);
+                  const strokeColor = cell.metGoal
+                    ? '#16A34A'
+                    : cell.hasData
+                    ? 'var(--fl-accent)'
+                    : 'transparent';
+
+                  return (
+                    <button
+                      key={cell.dateKey}
+                      type="button"
+                      tabIndex={isHistoryOpen ? 0 : -1}
+                      onClick={() => setSelectedHistoryKey(cell.dateKey)}
+                      aria-pressed={isSelected}
+                      aria-label={`${cell.dayFull}, ${cell.dateLabel}: ${cell.steps.toLocaleString()} steps`}
+                      className={`group flex flex-col items-center justify-center rounded-xl py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2563EB] ${
+                        isSelected
+                          ? 'bg-[#EFF6FF]'
+                          : 'hover:bg-[#F8FAFC]'
+                      } ${cell.isFuture ? 'opacity-40' : ''}`}
+                    >
+                      <div className="relative flex h-9 w-9 items-center justify-center sm:h-10 sm:w-10">
+                        <svg
+                          viewBox="0 0 38 38"
+                          className="h-full w-full -rotate-90"
+                          aria-hidden="true"
+                        >
+                          <circle
+                            cx="19"
+                            cy="19"
+                            r={ringRadius}
+                            fill="none"
+                            stroke="var(--fl-border-strong)"
+                            strokeOpacity={cell.hasData ? 0.35 : 0.45}
+                            strokeWidth="2.8"
+                          />
+                          {cell.goalProgress > 0 && (
+                            <circle
+                              cx="19"
+                              cy="19"
+                              r={ringRadius}
+                              fill="none"
+                              stroke={strokeColor}
+                              strokeWidth="3"
+                              strokeLinecap="round"
+                              strokeDasharray={ringCircumference}
+                              strokeDashoffset={dashOffset}
+                            />
+                          )}
+                        </svg>
+                        <span
+                          className={`pointer-events-none absolute inset-0 flex items-center justify-center font-mono text-[9px] leading-none tabular-nums sm:text-[10px] ${
+                            cell.metGoal
+                              ? 'font-bold text-[#16A34A]'
+                              : cell.hasData
+                              ? 'font-semibold text-[#0F172A]'
+                              : 'font-normal text-[#94A3B8]'
+                          }`}
+                        >
+                          {cell.hasData ? formatCompactSteps(cell.steps) : '–'}
+                        </span>
+                      </div>
+
+                      <span
+                        className={`mt-1 text-[10px] leading-none tabular-nums ${
+                          isSelected || cell.isToday
+                            ? 'font-bold text-[#2563EB]'
+                            : 'font-medium text-[#64748B]'
+                        }`}
+                      >
+                        {cell.dayNumber}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Selected Calendar Day Details Footer */}
+            {selectedHistoryCell && (
+              <div className="mt-4 flex flex-col gap-3 border-t border-[#E2E8F0] pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[#0F172A]">
+                    {selectedHistoryCell.dayFull}, {selectedHistoryCell.dateLabel}
+                    {selectedHistoryCell.isToday ? (
+                      <span className="ml-2 text-xs font-medium text-[#2563EB]">Today</span>
+                    ) : null}
+                  </div>
+                  <div className="mt-0.5 text-xs text-[#64748B]">
+                    {selectedHistoryCell.metGoal
+                      ? `Daily goal reached (${selectedHistoryCell.goalPercent}%)`
+                      : selectedHistoryCell.hasData
+                      ? `${selectedHistoryCell.goalPercent}% of ${dailyStepGoal.toLocaleString()} step goal`
+                      : selectedHistoryCell.isFuture
+                      ? 'Upcoming date'
+                      : 'No watch step data synced for this date'}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-6 shrink-0">
+                  <div>
+                    <div className="text-[11px] font-medium text-[#64748B]">Steps</div>
+                    <div className="font-mono text-sm font-semibold text-[#0F172A] tabular-nums">
+                      {selectedHistoryCell.steps.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-[#64748B]">Distance</div>
+                    <div className="font-mono text-sm font-semibold text-[#0F172A] tabular-nums">
+                      {metersToDisplay(selectedHistoryCell.distanceMeters, unit, 2)} {unit}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-[#64748B]">Goal</div>
+                    <div
+                      className={`text-sm font-semibold tabular-nums ${
+                        selectedHistoryCell.metGoal
+                          ? 'text-[#16A34A]'
+                          : selectedHistoryCell.hasData
+                          ? 'text-[#0F172A]'
+                          : 'text-[#64748B]'
+                      }`}
+                    >
+                      {selectedHistoryCell.metGoal
+                        ? `Met · ${selectedHistoryCell.goalPercent}%`
+                        : selectedHistoryCell.hasData
+                        ? `${selectedHistoryCell.goalPercent}%`
+                        : 'No data'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 

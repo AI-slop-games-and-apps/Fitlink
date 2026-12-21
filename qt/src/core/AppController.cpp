@@ -20,6 +20,7 @@
 #include <QTime>
 #include <QUuid>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace fitlink {
@@ -43,6 +44,7 @@ AppController::AppController(QObject *parent)
     connect(m_ble, &BleWatchManager::deviceInfoChanged, this, &AppController::deviceInfoChanged);
     connect(m_ble, &BleWatchManager::protocolChanged, this, &AppController::protocolChanged);
     connect(m_ble, &BleWatchManager::activityDataReceived, this, &AppController::onActivityDataReceived);
+    connect(m_ble, &BleWatchManager::healthSyncFinished, this, &AppController::onHealthSyncFinished);
     connect(m_ble, &BleWatchManager::heartRateReceived, this, &AppController::onHeartRateReceived);
     connect(m_ble, &BleWatchManager::spo2Received, this, &AppController::onSpo2Received);
     connect(m_ble, &BleWatchManager::bloodPressureReceived, this, &AppController::onBloodPressureReceived);
@@ -652,6 +654,114 @@ QString AppController::formatDistanceWithUnit(int meters) const {
     return QStringLiteral("%1 %2").arg(formatDistance(meters), m_distanceUnit);
 }
 
+int AppController::currentYear() const {
+    return QDate::currentDate().year();
+}
+
+int AppController::currentMonth() const {
+    return QDate::currentDate().month();
+}
+
+int AppController::dailyStepGoal() const {
+    // Equivalent daily step target derived from dailyDistanceGoalMeters (~0.75m stride)
+    return std::max(1000, static_cast<int>(std::lround(static_cast<double>(m_dailyDistanceGoalMeters) / 0.75)));
+}
+
+QString AppController::formatCompactSteps(int steps) const {
+    if (steps <= 0) {
+        return QStringLiteral("--");
+    }
+    if (steps >= 10000) {
+        return QStringLiteral("%1k").arg(static_cast<int>(std::lround(steps / 1000.0)));
+    }
+    if (steps >= 1000) {
+        const double k = static_cast<double>(steps) / 1000.0;
+        return QStringLiteral("%1k").arg(QString::number(k, 'f', 1));
+    }
+    return QString::number(steps);
+}
+
+QString AppController::monthTitle(int year, int month) const {
+    const QDate first(year, std::clamp(month, 1, 12), 1);
+    if (!first.isValid()) {
+        return QDate::currentDate().toString(QStringLiteral("MMMM yyyy"));
+    }
+    return first.toString(QStringLiteral("MMMM yyyy"));
+}
+
+QVariantList AppController::monthlyActivity(int year, int month) const {
+    const int safeMonth = std::clamp(month, 1, 12);
+    const QDate firstOfMonth(year, safeMonth, 1);
+    if (!firstOfMonth.isValid()) {
+        return {};
+    }
+
+    const QDate today = QDate::currentDate();
+    const int daysInMonth = firstOfMonth.daysInMonth();
+    const int leadingEmpty = firstOfMonth.dayOfWeek() - 1; // Monday == 1 -> 0 leading pads
+    const int stepGoal = dailyStepGoal();
+
+    static const char *shortNames[7] = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+    static const char *fullNames[7] = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
+
+    QVariantList cells;
+    cells.reserve(leadingEmpty + daysInMonth);
+
+    for (int i = 0; i < leadingEmpty; ++i) {
+        QVariantMap pad;
+        pad[QStringLiteral("isPadding")] = true;
+        pad[QStringLiteral("dateKey")] = QString();
+        pad[QStringLiteral("dayNumber")] = 0;
+        pad[QStringLiteral("steps")] = 0;
+        pad[QStringLiteral("distanceMeters")] = 0;
+        pad[QStringLiteral("hasData")] = false;
+        pad[QStringLiteral("isToday")] = false;
+        pad[QStringLiteral("isFuture")] = false;
+        pad[QStringLiteral("goalProgress")] = 0.0;
+        pad[QStringLiteral("goalPercent")] = 0;
+        pad[QStringLiteral("metGoal")] = false;
+        cells.append(pad);
+    }
+
+    for (int dayNum = 1; dayNum <= daysInMonth; ++dayNum) {
+        const QDate date(year, safeMonth, dayNum);
+        const QString key = date.toString(Qt::ISODate);
+        const bool hasData = m_dailyActivityByDate.contains(key);
+        const QVariantMap stored = m_dailyActivityByDate.value(key).toMap();
+        const int steps = hasData ? stored.value(QStringLiteral("steps"), 0).toInt() : 0;
+        const int dist = hasData ? stored.value(QStringLiteral("distanceMeters"), 0).toInt() : 0;
+
+        const double stepRatio = (stepGoal > 0) ? (static_cast<double>(steps) / static_cast<double>(stepGoal)) : 0.0;
+        const double distRatio = (m_dailyDistanceGoalMeters > 0)
+            ? (static_cast<double>(dist) / static_cast<double>(m_dailyDistanceGoalMeters))
+            : 0.0;
+        const double rawRatio = (dist > 0) ? std::max(stepRatio, distRatio) : stepRatio;
+        const double clampedProgress = std::clamp(rawRatio, 0.0, 1.0);
+        const int goalPct = static_cast<int>(std::lround(rawRatio * 100.0));
+        const int dowIdx = std::clamp(date.dayOfWeek() - 1, 0, 6);
+
+        QVariantMap cell;
+        cell[QStringLiteral("isPadding")] = false;
+        cell[QStringLiteral("dateKey")] = key;
+        cell[QStringLiteral("dayNumber")] = dayNum;
+        cell[QStringLiteral("dayShort")] = QString::fromLatin1(shortNames[dowIdx]);
+        cell[QStringLiteral("dayFull")] = QString::fromLatin1(fullNames[dowIdx]);
+        cell[QStringLiteral("dateLabel")] = date.toString(QStringLiteral("MMM d"));
+        cell[QStringLiteral("steps")] = steps;
+        cell[QStringLiteral("compactSteps")] = formatCompactSteps(steps);
+        cell[QStringLiteral("distanceMeters")] = dist;
+        cell[QStringLiteral("hasData")] = hasData && (steps > 0 || dist > 0);
+        cell[QStringLiteral("isToday")] = (date == today);
+        cell[QStringLiteral("isFuture")] = (date > today);
+        cell[QStringLiteral("goalProgress")] = clampedProgress;
+        cell[QStringLiteral("goalPercent")] = goalPct;
+        cell[QStringLiteral("metGoal")] = (hasData && (steps >= stepGoal || dist >= m_dailyDistanceGoalMeters));
+        cells.append(cell);
+    }
+
+    return cells;
+}
+
 void AppController::refreshActivity() {
     if (!isConnected()) {
         emit toastMessage(tr("Connect a watch before refreshing activity data"), true);
@@ -661,12 +771,33 @@ void AppController::refreshActivity() {
     emit activityChanged();
     if (m_ble->requestHealthSync()) {
         m_lastActivitySyncedAt = QDateTime::currentDateTime();
-        emit toastMessage(tr("Activity sync requested from watch"), false);
-    }
-    QTimer::singleShot(900, this, [this]() {
+        emit toastMessage(tr("Syncing today and previous days from watch"), false);
+        // Fallback safety timeout in case watch has no 0xFEE2 history path
+        QTimer::singleShot(6500, this, [this]() {
+            if (m_isSyncingActivity) {
+                m_isSyncingActivity = false;
+                emit activityChanged();
+            }
+        });
+    } else {
         m_isSyncingActivity = false;
         emit activityChanged();
-    });
+    }
+}
+
+void AppController::onHealthSyncFinished(int pastDaysSynced) {
+    if (m_isSyncingActivity) {
+        m_isSyncingActivity = false;
+        emit activityChanged();
+    }
+    if (pastDaysSynced > 0) {
+        emit toastMessage(
+            tr("Synced today + %1 previous %2 from watch")
+                .arg(pastDaysSynced)
+                .arg(pastDaysSynced == 1 ? tr("day") : tr("days")),
+            false
+        );
+    }
 }
 
 bool AppController::startSingleHeartRateReading(bool silentToast) {
@@ -914,8 +1045,8 @@ void AppController::onWatchActionReceived(int actionCode) {
 }
 
 void AppController::ensureCurrentWeekBuckets() {
-    // Prune activity history older than 14 days to keep persisted JSON compact
-    const QDate cutoff = QDate::currentDate().addDays(-14);
+    // Retain up to 365 days (12 months) of synced daily step history for the Monthly Calendar view
+    const QDate cutoff = QDate::currentDate().addDays(-365);
     const QStringList keys = m_dailyActivityByDate.keys();
     for (const QString &k : keys) {
         const QDate d = QDate::fromString(k, Qt::ISODate);

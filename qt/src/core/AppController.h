@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "ble/BleWatchManager.h"
 #include "notifications/PlatformNotificationBridge.h"
@@ -207,6 +207,12 @@ public:
     Q_INVOKABLE void measureBloodPressure();
     Q_INVOKABLE QString formatDistance(int meters) const;
     Q_INVOKABLE QString formatDistanceWithUnit(int meters) const;
+    Q_INVOKABLE QVariantList monthlyActivity(int year, int month) const;
+    Q_INVOKABLE QString monthTitle(int year, int month) const;
+    Q_INVOKABLE int currentYear() const;
+    Q_INVOKABLE int currentMonth() const;
+    Q_INVOKABLE int dailyStepGoal() const;
+    Q_INVOKABLE QString formatCompactSteps(int steps) const;
 
 signals:
     void connectionStateChanged();
@@ -231,6 +237,7 @@ signals:
 private slots:
     void onBleStateChanged(BleWatchManager::ConnectionState state);
     void onActivityDataReceived(int dayOffset, int steps, int distanceMeters);
+    void onHealthSyncFinished(int pastDaysSynced);
     void onHeartRateReceived(int bpm);
     void onSpo2Received(int percent);
     void onBloodPressureReceived(int systolic, int diastolic);

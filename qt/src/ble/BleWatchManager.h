@@ -109,6 +109,7 @@ signals:
     void deviceInfoChanged();
     void protocolChanged();
     void activityDataReceived(int dayOffset, int steps, int distanceMeters);
+    void healthSyncFinished(int pastDaysSynced);
     void heartRateReceived(int bpm);
     void spo2Received(int percent);
     void bloodPressureReceived(int systolic, int diastolic);
@@ -151,6 +152,7 @@ private slots:
     void onServiceDiscoveryTimeout();
     void processGattOpQueue();
     void onGattOpTimeout();
+    void onHistoryProbeTimeout();
 
 private:
     void setState(ConnectionState newState);
@@ -170,6 +172,9 @@ private:
     void enqueueSubscribeToNotify(QLowEnergyService *service, const QLowEnergyCharacteristic &characteristic, const QString &label);
     bool enqueuePacket(const QByteArray &packet, const QString &actionLabel);
     void finishActiveGattOp(int delayMs);
+    void startHistorySync();
+    void sendNextHistoryProbe();
+    void finishHistorySync();
     void handleParsedHealth(const ParsedHealthPacket &parsed);
     static QString deviceIdentifier(const QBluetoothDeviceInfo &info);
 
@@ -232,6 +237,18 @@ private:
     // Multi-chunk 0xFEE3 notification frame reassembly buffer
     QByteArray m_rxAssemblyBuffer;
     int m_rxExpectedLength = 0;
+
+    // Adaptive multi-day step history prober state
+    HistoryStepStrategy m_detectedHistoryStrategy = HistoryStepStrategy::None;
+    bool m_historySyncActive = false;
+    int m_historyProbeStrategyIdx = 0;
+    int m_historyProbeDayOffset = 0;
+    uint8_t m_pendingHistoryCommand = 0;
+    int m_historyDaysReceived = 0;
+    int m_lastTodaySteps = -1;
+    int m_lastTodayDistance = -1;
+    QTimer m_historyStartTimer;
+    QTimer m_historyProbeTimer;
 };
 
 } // namespace fitlink

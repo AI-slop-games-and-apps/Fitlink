@@ -22,6 +22,14 @@ enum class ProtocolPreference {
     ForceV1 = 2
 };
 
+enum class HistoryStepStrategy {
+    None = 0,
+    Cmd81DayOffset = 1,   // FE EA 10/20 06 81 <dayOffset>
+    Cmd82Sequential = 2,  // FE EA 10/20 05 <0x81 + dayOffset> (0x82..0x87)
+    Cmd82DayOffset = 3,   // FE EA 10/20 06 82 <dayOffset>
+    Cmd09DayOffset = 4    // FE EA 10/20 06 09 <dayOffset>
+};
+
 enum class NotificationFormat {
     Standard = 0,           // FE EA 20 LL 41 [icon] Title:Body
     Generic80 = 1,          // FE EA 20 LL 41 80 Title:Body
@@ -93,6 +101,8 @@ struct ParsedHealthPacket {
     bool hasDistanceMeters = false;
     int distanceMeters = 0;
     int dayOffset = 0; // 0 = today, 1 = yesterday, ...
+    bool hasExplicitDayOffset = false;
+    uint8_t sourceCommand = 0;
     bool hasHeartRate = false;
     int heartRateBpm = 0;
     bool hasSpo2 = false;
@@ -135,9 +145,11 @@ public:
     static constexpr uint8_t CmdStopSpo2           = 0x6C;
     static constexpr uint8_t CmdMeasureHeartRate   = 0x6D; // 0x6D start / 0x6E stop Heart Rate
     static constexpr uint8_t CmdStopHeartRate      = 0x6E;
-    static constexpr uint8_t CmdGetTodayActivity   = 0x81; // Empty-payload steps/distance query
-    static constexpr uint8_t CmdWorkout            = 0xB2; // sub-cmd: 0x00 list req, 0x01 list resp
-    static constexpr uint8_t CmdAdvanced           = 0xB9; // sub-commands follow get = set + 0x10
+    static constexpr uint8_t CmdGetActivityLegacy   = 0x09; // Legacy activity steps/distance command
+    static constexpr uint8_t CmdGetTodayActivity    = 0x81; // Empty-payload steps/distance query (or + 1B dayOffset)
+    static constexpr uint8_t CmdGetPastActivityBase = 0x82; // Past-day opcodes (0x82=yesterday .. 0x87=6d ago)
+    static constexpr uint8_t CmdWorkout             = 0xB2; // sub-cmd: 0x00 list req, 0x01 list resp
+    static constexpr uint8_t CmdAdvanced            = 0xB9; // sub-commands follow get = set + 0x10
 
     static constexpr uint8_t SubCmdDeviceInfoManufacturer = 0x00; // Verified TX: FE EA 20 06 5A 00
     static constexpr uint8_t SubCmdDeviceInfoFirmware     = 0x01; // Verified TX: FE EA 20 06 5A 01
@@ -175,6 +187,10 @@ public:
     static QByteArray encodeFindWatch(ProtocolVersion version);
     static QByteArray encodeGetDeviceInfo(ProtocolVersion version, uint8_t subCmd);
     static QByteArray encodeGetTodayActivity(ProtocolVersion version);
+    static QByteArray encodeGetHistoryActivity(ProtocolVersion version,
+                                               int dayOffset,
+                                               HistoryStepStrategy strategy = HistoryStepStrategy::Cmd81DayOffset);
+    static QString historyStrategyCommandLabel(int dayOffset, HistoryStepStrategy strategy);
     static QByteArray encodeMeasureHeartRate(ProtocolVersion version);
     static QByteArray encodeMeasureSpo2(ProtocolVersion version);
     static QByteArray encodeMeasureBloodPressure(ProtocolVersion version);
