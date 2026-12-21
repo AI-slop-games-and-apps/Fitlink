@@ -11,6 +11,13 @@
 #include <QQuickStyle>
 #include <QSettings>
 #include <QStyleHints>
+#include <QTimer>
+
+#if defined(Q_OS_ANDROID)
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <jni.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -65,7 +72,30 @@ bool styleAvailable(const QString &name) {
         || QFileInfo::exists(QStringLiteral(":/qt-project.org/imports") + directRel);
 }
 
-QColor resolveSystemAccentColor() {
+QColor resolveSystemAccentColor(bool darkTheme) {
+#if defined(Q_OS_ANDROID)
+    QJniEnvironment env;
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (context.isValid()) {
+        const jint argb = QJniObject::callStaticMethod<jint>(
+            "org/fitlink/watch/FitLinkSystemHelper",
+            "resolveMaterialYouAccentArgb",
+            "(Landroid/content/Context;Z)I",
+            context.object<jobject>(),
+            static_cast<jboolean>(darkTheme ? JNI_TRUE : JNI_FALSE)
+        );
+        if (!env.checkAndClearExceptions() && argb != 0) {
+            const QColor dynamicAccent = QColor::fromRgba(static_cast<QRgb>(argb));
+            if (dynamicAccent.isValid()) {
+                return dynamicAccent;
+            }
+        }
+    } else {
+        env.checkAndClearExceptions();
+    }
+#else
+    Q_UNUSED(darkTheme);
+#endif
     if (qGuiApp) {
         const QPalette pal = qGuiApp->palette();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
@@ -97,8 +127,26 @@ QColor mixColor(const QColor &base, const QColor &tint, double tintRatio) {
 ThemeManager::ThemeManager(QObject *parent)
     : QObject(parent)
     , m_desktop(detectDesktopEnvironment()) {
-    qDebug() << "[FitLink] Detected desktop:" << m_desktop;
+#if defined(Q_OS_ANDROID)
+    {
+        QJniEnvironment env;
+        const jint api = QJniObject::callStaticMethod<jint>(
+            "org/fitlink/watch/FitLinkSystemHelper",
+            "getApiLevel",
+            "()I"
+        );
+        if (!env.checkAndClearExceptions() && api > 0) {
+            m_androidApiLevel = static_cast<int>(api);
+        }
+    }
+#endif
+    qDebug() << "[FitLink] Detected desktop:" << m_desktop
+             << (m_androidApiLevel > 0 ? QStringLiteral("API %1").arg(m_androidApiLevel) : QString());
     load();
+
+    connect(this, &ThemeManager::themeChanged, this, [this]() {
+        syncAndroidSystemBars();
+    });
 
     if (qGuiApp) {
         qGuiApp->installEventFilter(this);
@@ -109,7 +157,23 @@ ThemeManager::ThemeManager(QObject *parent)
                 }
             });
         }
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive) {
+                refreshSafeAreaInsets();
+                refreshPlatformState();
+                syncAndroidSystemBars();
+            }
+        });
     }
+
+#if defined(Q_OS_ANDROID)
+    // Query WindowInsets and system bar appearance once QtActivity finishes its first layout pass
+    QTimer::singleShot(150, this, [this]() {
+        refreshSafeAreaInsets();
+        refreshPlatformState();
+        syncAndroidSystemBars();
+    });
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -239,6 +303,117 @@ void ThemeManager::setStyleOverride(const QString &style) {
     emit styleSettingsChanged();
 }
 
+void ThemeManager::refreshSafeAreaInsets() {
+#if defined(Q_OS_ANDROID)
+    QJniEnvironment env;
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid()) {
+        env.checkAndClearExceptions();
+        return;
+    }
+
+    QJniObject insetsObj = QJniObject::callStaticObjectMethod(
+        "org/fitlink/watch/FitLinkSystemHelper",
+        "getSafeAreaInsetsDp",
+        "(Landroid/content/Context;)[I",
+        context.object<jobject>()
+    );
+    if (env.checkAndClearExceptions() || !insetsObj.isValid()) {
+        return;
+    }
+
+    jintArray arr = insetsObj.object<jintArray>();
+    if (!arr || env->GetArrayLength(arr) < 4) {
+        return;
+    }
+    jint vals[4] = {0, 0, 0, 0};
+    env->GetIntArrayRegion(arr, 0, 4, vals);
+    if (env.checkAndClearExceptions()) {
+        return;
+    }
+
+    const int top = std::max(0, static_cast<int>(vals[0]));
+    const int bottom = std::max(0, static_cast<int>(vals[1]));
+    const int left = std::max(0, static_cast<int>(vals[2]));
+    const int right = std::max(0, static_cast<int>(vals[3]));
+
+    if (top != m_safeTopInset || bottom != m_safeBottomInset
+        || left != m_safeLeftInset || right != m_safeRightInset) {
+        m_safeTopInset = top;
+        m_safeBottomInset = bottom;
+        m_safeLeftInset = left;
+        m_safeRightInset = right;
+        emit safeAreaChanged();
+    }
+#endif
+}
+
+void ThemeManager::refreshPlatformState() {
+#if defined(Q_OS_ANDROID)
+    QJniEnvironment env;
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid()) {
+        env.checkAndClearExceptions();
+        return;
+    }
+
+    const jboolean needed = QJniObject::callStaticMethod<jboolean>(
+        "org/fitlink/watch/FitLinkSystemHelper",
+        "isLegacyBleLocationRequired",
+        "(Landroid/content/Context;)Z",
+        context.object<jobject>()
+    );
+    if (env.checkAndClearExceptions()) {
+        return;
+    }
+    const bool required = (needed == JNI_TRUE);
+    if (m_legacyBleLocationRequired != required) {
+        m_legacyBleLocationRequired = required;
+        emit platformStateChanged();
+    }
+#endif
+}
+
+void ThemeManager::openLocationSettings() {
+#if defined(Q_OS_ANDROID)
+    QJniEnvironment env;
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid()) {
+        env.checkAndClearExceptions();
+        return;
+    }
+    QJniObject::callStaticMethod<void>(
+        "org/fitlink/watch/FitLinkSystemHelper",
+        "openLocationSettings",
+        "(Landroid/content/Context;)V",
+        context.object<jobject>()
+    );
+    env.checkAndClearExceptions();
+#endif
+}
+
+void ThemeManager::syncAndroidSystemBars() const {
+#if defined(Q_OS_ANDROID)
+    QJniEnvironment env;
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid()) {
+        env.checkAndClearExceptions();
+        return;
+    }
+    const bool dark = effectiveDarkMode();
+    const jint barArgb = static_cast<jint>(surfaceColor().rgba());
+    QJniObject::callStaticMethod<void>(
+        "org/fitlink/watch/FitLinkSystemHelper",
+        "applySystemBarAppearance",
+        "(Landroid/content/Context;ZI)V",
+        context.object<jobject>(),
+        static_cast<jboolean>(dark ? JNI_TRUE : JNI_FALSE),
+        barArgb
+    );
+    env.checkAndClearExceptions();
+#endif
+}
+
 // ---------------------------------------------------------------------------
 // Persistence
 // ---------------------------------------------------------------------------
@@ -352,7 +527,7 @@ void ThemeManager::setColorPaletteId(const QString &paletteId) {
 
 QColor ThemeManager::accentColor() const {
     if (m_useSystemPalette) {
-        return resolveSystemAccentColor();
+        return resolveSystemAccentColor(effectiveDarkMode());
     }
     if (m_colorPaletteId == QLatin1String("teal")) return QColor(QStringLiteral("#0F766E"));
     if (m_colorPaletteId == QLatin1String("sage")) return QColor(QStringLiteral("#15803D"));
@@ -362,7 +537,7 @@ QColor ThemeManager::accentColor() const {
 
 QColor ThemeManager::accentPressedColor() const {
     if (m_useSystemPalette) {
-        return resolveSystemAccentColor().darker(118);
+        return resolveSystemAccentColor(effectiveDarkMode()).darker(118);
     }
     if (m_colorPaletteId == QLatin1String("teal")) return QColor(QStringLiteral("#115E59"));
     if (m_colorPaletteId == QLatin1String("sage")) return QColor(QStringLiteral("#166534"));
@@ -373,7 +548,7 @@ QColor ThemeManager::accentPressedColor() const {
 QColor ThemeManager::accentTonalColor() const {
     const bool dark = effectiveDarkMode();
     if (m_useSystemPalette) {
-        QColor c = resolveSystemAccentColor();
+        QColor c = resolveSystemAccentColor(dark);
         c.setAlpha(dark ? 56 : 32);
         return c;
     }
@@ -392,7 +567,7 @@ QColor ThemeManager::accentTonalColor() const {
 QColor ThemeManager::accentBorderColor() const {
     const bool dark = effectiveDarkMode();
     if (m_useSystemPalette) {
-        QColor c = resolveSystemAccentColor();
+        QColor c = resolveSystemAccentColor(dark);
         c.setAlpha(dark ? 115 : 95);
         return c;
     }

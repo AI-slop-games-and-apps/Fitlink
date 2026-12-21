@@ -15,11 +15,15 @@ Popup {
     padding: 0
 
     readonly property bool isCompact: parent ? parent.width < 600 : true
-    width: parent ? Math.min(parent.width - (isCompact ? 16 : 48), 440) : 340
-    height: parent ? Math.min(parent.height - (isCompact ? 48 : 80), 580) : 520
-    x: parent ? Math.round((parent.width - width) / 2) : 0
+    readonly property real safeWidth: parent ? Math.max(240, parent.width - themeManager.safeLeftInset - themeManager.safeRightInset) : 340
+    readonly property real safeHeight: parent ? Math.max(240, parent.height - themeManager.safeTopInset - themeManager.safeBottomInset) : 520
+    width: Math.max(220, Math.min(safeWidth - (isCompact ? 16 : 48), 440))
+    height: Math.max(220, Math.min(safeHeight - (isCompact ? 24 : 56), 580))
+    x: parent ? Math.round(themeManager.safeLeftInset + (safeWidth - width) / 2) : 0
     readonly property real restY: parent
-        ? (isCompact ? Math.max(24, parent.height - height - 16) : Math.round((parent.height - height) / 2))
+        ? (isCompact
+           ? Math.max(themeManager.safeTopInset + 12, parent.height - themeManager.safeBottomInset - height - 12)
+           : Math.max(themeManager.safeTopInset + 12, Math.round(themeManager.safeTopInset + (safeHeight - height) / 2)))
         : 0
     readonly property real offscreenY: parent ? parent.height + 24 : 600
     y: restY

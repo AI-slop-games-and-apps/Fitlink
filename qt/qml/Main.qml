@@ -6,8 +6,8 @@ ApplicationWindow {
     id: window
     width: 1120
     height: 740
-    minimumWidth: 360
-    minimumHeight: 600
+    minimumWidth: Qt.platform.os === "android" ? 0 : 360
+    minimumHeight: Qt.platform.os === "android" ? 0 : 480
     visible: true
     title: qsTr("FitLink")
     color: themeManager.canvasColor
@@ -24,7 +24,14 @@ ApplicationWindow {
     palette.placeholderText: themeManager.textMutedColor
 
     property int currentTab: 0
-    readonly property bool isCompact: width < 768
+    // Android 17 / Material 3 Window Size Classes:
+    //   Compact  (< 600 dp):  Phones, narrow split-screen, floating App Bubbles -> Bottom Nav
+    //   Medium   (600–839 dp): Unfolded foldables, portrait tablets, medium multi-window -> Compact Nav Rail
+    //   Expanded (>= 840 dp): Landscape tablets, Desktop Windowing, Linux desktop -> Full Left Sidebar
+    readonly property bool isCompact: width < 600
+    readonly property bool isMedium: width >= 600 && width < 840
+    readonly property bool isExpanded: width >= 840
+    readonly property bool isShortWindow: height < 480
     readonly property var navItems: [
         { label: qsTr("Overview"), shortLabel: qsTr("Overview"), icon: "overview" },
         { label: qsTr("Activity"), shortLabel: qsTr("Activity"), icon: "activity" },
@@ -32,6 +39,17 @@ ApplicationWindow {
         { label: qsTr("Notifications"), shortLabel: qsTr("Alerts"), icon: "alerts" },
         { label: qsTr("Device & Protocol"), shortLabel: qsTr("Device"), icon: "device" }
     ]
+
+    Timer {
+        id: safeAreaRefreshTimer
+        interval: 80
+        repeat: false
+        onTriggered: themeManager.refreshSafeAreaInsets()
+    }
+
+    onWidthChanged: safeAreaRefreshTimer.restart()
+    onHeightChanged: safeAreaRefreshTimer.restart()
+    Component.onCompleted: safeAreaRefreshTimer.restart()
 
     DeviceScanDialog {
         id: scanDialog
@@ -67,11 +85,11 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-        // Desktop / Tablet Left Navigation Rail (Debian amd64 / arm64)
+        // Medium Window Compact Navigation Rail (600–839 dp: Foldables, Portrait Tablets, Split-Screen)
         Rectangle {
-            visible: !window.isCompact
+            visible: window.isMedium
             Layout.fillHeight: true
-            Layout.preferredWidth: 240
+            Layout.preferredWidth: 82 + themeManager.safeLeftInset
             color: themeManager.surfaceColor
 
             Rectangle {
@@ -84,7 +102,115 @@ ApplicationWindow {
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 16
+                anchors.topMargin: Math.max(12, themeManager.safeTopInset + 10)
+                anchors.bottomMargin: Math.max(12, themeManager.safeBottomInset + 10)
+                anchors.leftMargin: themeManager.safeLeftInset + 6
+                anchors.rightMargin: 6
+                spacing: 6
+
+                Label {
+                    text: "FL"
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
+                    color: themeManager.accentColor
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.bottomMargin: 8
+                }
+
+                Repeater {
+                    model: window.navItems
+                    delegate: AbstractButton {
+                        id: railTabBtn
+                        required property int index
+                        required property var modelData
+                        readonly property bool isActive: window.currentTab === index
+
+                        padding: 0
+                        hoverEnabled: true
+                        Layout.fillWidth: true
+                        implicitHeight: 58
+                        onClicked: window.currentTab = index
+                        background: Item {}
+
+                        contentItem: Item {
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                Rectangle {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: 52
+                                    height: 30
+                                    radius: 15
+                                    color: railTabBtn.isActive
+                                           ? themeManager.accentTonalColor
+                                           : (railTabBtn.pressed || railTabBtn.hovered ? themeManager.surfaceSubtleColor : "transparent")
+
+                                    FitIcon {
+                                        anchors.centerIn: parent
+                                        name: modelData.icon
+                                        size: 19
+                                        color: railTabBtn.isActive ? themeManager.accentColor : themeManager.textMutedColor
+                                    }
+                                }
+
+                                Label {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData.shortLabel
+                                    font.pixelSize: 11
+                                    font.weight: railTabBtn.isActive ? Font.DemiBold : Font.Medium
+                                    color: railTabBtn.isActive ? themeManager.accentColor : themeManager.textMutedColor
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Item { Layout.fillHeight: true }
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignHCenter
+                    width: 10
+                    height: 10
+                    radius: 5
+                    color: appController.isConnected
+                           ? "#16A34A"
+                           : (appController.bluetoothAvailable ? themeManager.borderStrongColor : "#D97706")
+                    ToolTip.visible: railStatusHover.containsMouse
+                    ToolTip.text: appController.isConnected
+                                  ? appController.deviceName
+                                  : (appController.bluetoothAvailable ? qsTr("Disconnected") : qsTr("Bluetooth Unavailable"))
+
+                    MouseArea {
+                        id: railStatusHover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                    }
+                }
+            }
+        }
+
+        // Expanded Left Navigation Sidebar (>= 840 dp: Landscape Tablets, Desktop Windowing, Linux Desktop)
+        Rectangle {
+            visible: window.isExpanded
+            Layout.fillHeight: true
+            Layout.preferredWidth: 240 + themeManager.safeLeftInset
+            color: themeManager.surfaceColor
+
+            Rectangle {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 1
+                color: themeManager.borderColor
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.topMargin: Math.max(16, themeManager.safeTopInset + 12)
+                anchors.bottomMargin: Math.max(16, themeManager.safeBottomInset + 12)
+                anchors.leftMargin: themeManager.safeLeftInset + 16
+                anchors.rightMargin: 16
                 spacing: 8
 
                 Label {
@@ -179,10 +305,10 @@ ApplicationWindow {
             Layout.fillHeight: true
             spacing: 0
 
-            // Single-row Top App Bar
+            // Single-row Top App Bar (extends cleanly behind status bar on Android 15–17 edge-to-edge)
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 60
+                Layout.preferredHeight: (window.isShortWindow ? 48 : 60) + themeManager.safeTopInset
                 color: themeManager.surfaceColor
 
                 Rectangle {
@@ -195,8 +321,9 @@ ApplicationWindow {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: window.isCompact ? 16 : 24
-                    anchors.rightMargin: window.isCompact ? 14 : 24
+                    anchors.topMargin: themeManager.safeTopInset
+                    anchors.leftMargin: (window.isCompact ? 16 : 24) + (window.isCompact ? themeManager.safeLeftInset : 0)
+                    anchors.rightMargin: (window.isCompact ? 14 : 24) + themeManager.safeRightInset
                     spacing: window.isCompact ? 8 : 10
 
                     Label {
@@ -213,8 +340,8 @@ ApplicationWindow {
                         id: themeToggleBtn
                         padding: 0
                         hoverEnabled: true
-                        implicitWidth: 38
-                        implicitHeight: 38
+                        implicitWidth: window.isShortWindow ? 34 : 38
+                        implicitHeight: window.isShortWindow ? 34 : 38
                         ToolTip.visible: hovered
                         ToolTip.text: themeManager.effectiveDarkMode ? qsTr("Switch to Default Light Theme") : qsTr("Switch to Dark Theme")
                         onClicked: themeManager.toggleDarkMode()
@@ -241,8 +368,8 @@ ApplicationWindow {
                         id: settingsBtn
                         padding: 0
                         hoverEnabled: true
-                        implicitWidth: 38
-                        implicitHeight: 38
+                        implicitWidth: window.isShortWindow ? 34 : 38
+                        implicitHeight: window.isShortWindow ? 34 : 38
                         ToolTip.visible: hovered
                         ToolTip.text: qsTr("FitLink Settings")
                         onClicked: settingsDialog.open()
@@ -284,8 +411,8 @@ ApplicationWindow {
                 RowLayout {
                     id: btBannerRow
                     anchors.fill: parent
-                    anchors.leftMargin: 24
-                    anchors.rightMargin: 24
+                    anchors.leftMargin: (window.isCompact ? 16 : 24) + (window.isCompact ? themeManager.safeLeftInset : 0)
+                    anchors.rightMargin: (window.isCompact ? 16 : 24) + themeManager.safeRightInset
                     anchors.topMargin: 8
                     anchors.bottomMargin: 8
                     spacing: 12
@@ -306,10 +433,13 @@ ApplicationWindow {
                 }
             }
 
-            // Active View Stack
+            // Active View Stack (clears landscape display cutouts and bottom gesture bar when rail is active)
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.leftMargin: window.isCompact ? themeManager.safeLeftInset : 0
+                Layout.rightMargin: themeManager.safeRightInset
+                Layout.bottomMargin: window.isCompact ? 0 : themeManager.safeBottomInset
                 currentIndex: window.currentTab
 
                 OverviewView {
@@ -327,11 +457,11 @@ ApplicationWindow {
                 DeviceProtocolView {}
             }
 
-            // Compact Bottom Navigation Bar with icons + labels (Android mobile screens)
+            // Compact Bottom Navigation Bar (extends cleanly behind gesture bar on Android 15–17)
             Rectangle {
                 visible: window.isCompact
                 Layout.fillWidth: true
-                Layout.preferredHeight: 68
+                Layout.preferredHeight: (window.isShortWindow ? 56 : 68) + themeManager.safeBottomInset
                 color: themeManager.surfaceColor
 
                 Rectangle {
@@ -344,8 +474,9 @@ ApplicationWindow {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 4
-                    anchors.rightMargin: 4
+                    anchors.leftMargin: 4 + themeManager.safeLeftInset
+                    anchors.rightMargin: 4 + themeManager.safeRightInset
+                    anchors.bottomMargin: themeManager.safeBottomInset
                     spacing: 0
 
                     Repeater {
@@ -366,13 +497,13 @@ ApplicationWindow {
                             contentItem: Item {
                                 Column {
                                     anchors.centerIn: parent
-                                    spacing: 4
+                                    spacing: window.isShortWindow ? 2 : 4
 
                                     Rectangle {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         width: 52
-                                        height: 30
-                                        radius: 15
+                                        height: window.isShortWindow ? 26 : 30
+                                        radius: window.isShortWindow ? 13 : 15
                                         color: bottomTabBtn.isActive
                                                ? themeManager.accentTonalColor
                                                : (bottomTabBtn.pressed ? themeManager.surfaceMutedColor : "transparent")
@@ -380,7 +511,7 @@ ApplicationWindow {
                                         FitIcon {
                                             anchors.centerIn: parent
                                             name: modelData.icon
-                                            size: 20
+                                            size: window.isShortWindow ? 18 : 20
                                             color: bottomTabBtn.isActive ? themeManager.accentColor : themeManager.textMutedColor
                                         }
                                     }
@@ -410,8 +541,8 @@ ApplicationWindow {
         visible: false
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: window.isCompact ? 80 : 24
-        width: Math.min(parent.width - 32, Math.max(160, toastMetrics.width + 36))
+        anchors.bottomMargin: (window.isCompact ? (window.isShortWindow ? 66 : 80) : 24) + themeManager.safeBottomInset
+        width: Math.min(parent.width - 32 - themeManager.safeLeftInset - themeManager.safeRightInset, Math.max(160, toastMetrics.width + 36))
         height: Math.max(44, toastLabel.implicitHeight + 20)
         radius: 10
         color: isError ? "#DC2626" : (themeManager.effectiveDarkMode ? "#1E293B" : "#0F172A")

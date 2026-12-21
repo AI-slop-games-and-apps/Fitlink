@@ -6,16 +6,53 @@ Dialog {
     id: root
     title: qsTr("Connect BLE Watch")
     modal: true
-    anchors.centerIn: parent
-    width: parent ? Math.min(parent.width - 32, 460) : 340
-    height: parent ? Math.min(parent.height - 64, 520) : 460
+    readonly property real safeWidth: parent ? Math.max(260, parent.width - themeManager.safeLeftInset - themeManager.safeRightInset) : 340
+    readonly property real safeHeight: parent ? Math.max(240, parent.height - themeManager.safeTopInset - themeManager.safeBottomInset) : 460
+    width: Math.max(240, Math.min(safeWidth - 24, 460))
+    height: Math.max(220, Math.min(safeHeight - 32, 520))
+    x: parent ? Math.round(themeManager.safeLeftInset + (safeWidth - width) / 2) : 0
+    y: parent ? Math.max(themeManager.safeTopInset + 12, Math.round(themeManager.safeTopInset + (safeHeight - height) / 2)) : 0
     standardButtons: Dialog.Close
 
+    onOpened: themeManager.refreshPlatformState()
     onClosed: appController.stopScan()
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 12
+
+        // Android 9–11 (API 28–30) BLE scanning requires system Location Services to be enabled
+        Rectangle {
+            visible: themeManager.legacyBleLocationRequired
+            Layout.fillWidth: true
+            implicitHeight: locBannerRow.implicitHeight + 16
+            radius: 10
+            color: themeManager.effectiveDarkMode ? "#2B2110" : "#FFFBEB"
+            border.color: themeManager.effectiveDarkMode ? "#78350F" : "#FDE68A"
+            border.width: 1
+
+            RowLayout {
+                id: locBannerRow
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 8
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Android 9–11 requires Location Services to be turned on for BLE watch discovery.")
+                    font.pixelSize: 12
+                    color: themeManager.effectiveDarkMode ? "#FCD34D" : "#92400E"
+                    wrapMode: Text.WordWrap
+                }
+
+                FitButton {
+                    text: qsTr("Location")
+                    variant: "subtle"
+                    implicitHeight: 32
+                    onClicked: themeManager.openLocationSettings()
+                }
+            }
+        }
 
         RowLayout {
             Layout.fillWidth: true

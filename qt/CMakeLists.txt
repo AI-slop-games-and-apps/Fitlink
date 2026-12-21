@@ -103,13 +103,16 @@ if(UNIX AND NOT ANDROID AND NOT APPLE)
     target_compile_definitions(fitlink PRIVATE FITLINK_PLATFORM_LINUX_DBUS=1)
 elseif(ANDROID)
     target_compile_definitions(fitlink PRIVATE FITLINK_PLATFORM_ANDROID=1)
-    # Align native ELF LOAD segments to 16 KB for Android 15+ 16 KB page-size devices
+    # Align native ELF LOAD segments to 16 KB for Android 15–17 16 KB page-size devices
+    # (remains backwards-compatible with 4 KB page-size Android 9–14 devices)
     target_link_options(fitlink PRIVATE "-Wl,-z,max-page-size=16384")
+    # Android 9 (API 28) through Android 17 (API 37); override via -DFITLINK_ANDROID_TARGET_SDK=<N> if needed
+    set(FITLINK_ANDROID_TARGET_SDK 37 CACHE STRING "Android targetSdkVersion (default 37 for Android 17)")
     set_target_properties(fitlink PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
         QT_ANDROID_PACKAGE_NAME "org.fitlink.watch"
         QT_ANDROID_MIN_SDK_VERSION 28
-        QT_ANDROID_TARGET_SDK_VERSION 34
+        QT_ANDROID_TARGET_SDK_VERSION ${FITLINK_ANDROID_TARGET_SDK}
         QT_ANDROID_VERSION_CODE 1
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
     )

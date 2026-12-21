@@ -40,6 +40,14 @@ class ThemeManager : public QObject {
     Q_PROPERTY(QStringList availableStyles READ availableStyles CONSTANT)
     Q_PROPERTY(bool restartRequired READ restartRequired NOTIFY styleSettingsChanged)
 
+    // Android 9–17 edge-to-edge safe area insets (DIPs; always 0 on Linux/Windows/macOS)
+    Q_PROPERTY(int safeTopInset READ safeTopInset NOTIFY safeAreaChanged)
+    Q_PROPERTY(int safeBottomInset READ safeBottomInset NOTIFY safeAreaChanged)
+    Q_PROPERTY(int safeLeftInset READ safeLeftInset NOTIFY safeAreaChanged)
+    Q_PROPERTY(int safeRightInset READ safeRightInset NOTIFY safeAreaChanged)
+    Q_PROPERTY(int androidApiLevel READ androidApiLevel CONSTANT)
+    Q_PROPERTY(bool legacyBleLocationRequired READ legacyBleLocationRequired NOTIFY platformStateChanged)
+
 public:
     explicit ThemeManager(QObject *parent = nullptr);
 
@@ -80,15 +88,29 @@ public:
     QStringList availableStyles() const;
     bool restartRequired() const;
 
+    int safeTopInset() const { return m_safeTopInset; }
+    int safeBottomInset() const { return m_safeBottomInset; }
+    int safeLeftInset() const { return m_safeLeftInset; }
+    int safeRightInset() const { return m_safeRightInset; }
+    int androidApiLevel() const { return m_androidApiLevel; }
+    bool legacyBleLocationRequired() const { return m_legacyBleLocationRequired; }
+
+    Q_INVOKABLE void refreshSafeAreaInsets();
+    Q_INVOKABLE void refreshPlatformState();
+    Q_INVOKABLE void openLocationSettings();
+
 signals:
     void themeChanged();
     void styleSettingsChanged();
+    void safeAreaChanged();
+    void platformStateChanged();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     QString resolveStyle() const;
+    void syncAndroidSystemBars() const;
     void load();
     void save() const;
 
@@ -99,6 +121,13 @@ private:
     bool m_useSystemPalette = false;
     bool m_darkMode = false;
     QString m_colorPaletteId = QStringLiteral("cobalt");
+
+    int m_safeTopInset = 0;
+    int m_safeBottomInset = 0;
+    int m_safeLeftInset = 0;
+    int m_safeRightInset = 0;
+    int m_androidApiLevel = 0;
+    bool m_legacyBleLocationRequired = false;
 };
 
 } // namespace fitlink
