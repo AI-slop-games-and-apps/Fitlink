@@ -379,7 +379,6 @@ void BleWatchManager::cleanupConnection() {
     deleteService(m_alertNotificationService);
 
     m_activityChar = QLowEnergyCharacteristic();
-    m_auxReadChar = QLowEnergyCharacteristic();
     m_dataOutChar = QLowEnergyCharacteristic();
     m_dataInChar = QLowEnergyCharacteristic();
     m_batteryChar = QLowEnergyCharacteristic();
@@ -761,7 +760,6 @@ bool BleWatchManager::populateFeeaCharacteristics(bool enqueueSetupOps) {
     }
 
     m_activityChar = m_feeaService->characteristic(GattUuids::CharActivity);
-    m_auxReadChar = m_feeaService->characteristic(GattUuids::CharAuxRead);
     m_dataOutChar = m_feeaService->characteristic(GattUuids::CharDataOut);
     if (!m_dataOutChar.isValid()) {
         m_dataOutChar = m_feeaService->characteristic(GattUuids::CharDataOutAlt);
@@ -1320,13 +1318,6 @@ void BleWatchManager::onCharacteristicRead(const QLowEnergyCharacteristic &chara
                           1,
                           QStringLiteral("ack"));
         handleParsedHealth(FeeaCodec::parseFee1Activity(value));
-    } else if (characteristic.uuid() == GattUuids::CharAuxRead) {
-        emit packetLogged(QStringLiteral("rx"),
-                          tr("Activity Aux (0xFEE4)"),
-                          FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
-                          FeeaCodec::toHexString(value),
-                          1,
-                          QStringLiteral("ack"));
     } else {
         QByteArray cleaned = value;
         cleaned.replace('\0', QByteArray());
@@ -1686,10 +1677,6 @@ bool BleWatchManager::requestHealthSync() {
     if (m_activityChar.isValid() && (m_activityChar.properties() & QLowEnergyCharacteristic::Read)) {
         enqueueReadChar(m_feeaService, m_activityChar, tr("Read Steps & Distance (0xFEE1)"));
         sentAny = true;
-    }
-    // 1b. Passively read 0xFEE4 if exposed as readable (logs auxiliary telemetry/sleep/history bytes)
-    if (m_auxReadChar.isValid() && (m_auxReadChar.properties() & QLowEnergyCharacteristic::Read)) {
-        enqueueReadChar(m_feeaService, m_auxReadChar, tr("Read Activity Aux (0xFEE4)"));
     }
 
     // 2. Query today's steps & distance via 0x81 (empty-payload get request).

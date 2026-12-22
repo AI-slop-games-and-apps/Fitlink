@@ -87,7 +87,6 @@ export class WebBleWatchSession {
   private device: WebBleDevice | null = null;
   private gatt: WebBleGattServer | null = null;
   private activityChar: WebBleCharacteristic | null = null;
-  private auxReadChar: WebBleCharacteristic | null = null;
   private dataOutChar: WebBleCharacteristic | null = null;
   private batteryChar: WebBleCharacteristic | null = null;
   private alertLevelChar: WebBleCharacteristic | null = null;
@@ -119,6 +118,10 @@ export class WebBleWatchSession {
 
   get isVirtual(): boolean {
     return this.virtual;
+  }
+
+  get isConnected(): boolean {
+    return this.virtual || Boolean(this.gatt?.connected);
   }
 
   get hasAlertNotificationService(): boolean {
@@ -299,7 +302,6 @@ export class WebBleWatchSession {
         .join(' ');
 
       this.activityChar = chars.find((c) => c.uuid === GATT_UUIDS.CHAR_ACTIVITY) ?? null;
-      this.auxReadChar = chars.find((c) => c.uuid === GATT_UUIDS.CHAR_AUX_READ) ?? null;
       this.dataOutChar =
         chars.find((c) => c.uuid === GATT_UUIDS.CHAR_DATA_OUT) ??
         chars.find((c) => c.uuid === GATT_UUIDS.CHAR_DATA_OUT_ALT) ??
@@ -662,12 +664,28 @@ export class WebBleWatchSession {
       }
     };
 
+    const writeChunkWithRetry = async (data: Uint8Array): Promise<void> => {
+      try {
+        await writeSingleChunk(data);
+      } catch (err) {
+        if (!this.gatt?.connected) {
+          throw err;
+        }
+        // Retry once after a short settle delay for transient Chrome/BlueZ GATT busy errors
+        await new Promise((resolve) => setTimeout(resolve, 220));
+        if (!this.gatt?.connected) {
+          throw err;
+        }
+        await writeSingleChunk(data);
+      }
+    };
+
     // When the browser/OS negotiated a larger ATT MTU (e.g., 247B on Android/Linux/macOS),
     // try sending frames <= 244B in a single write first (matching native BLE writes) and fall
     // back cleanly to mtuSize chunking if the host rejects oversized writes.
     if (chunks.length > 1 && packet.length <= 244) {
       try {
-        await writeSingleChunk(packet);
+        await writeChunkWithRetry(packet);
         return { chunks: 1 };
       } catch {
         // Fall back to chunked writes below
@@ -676,7 +694,7 @@ export class WebBleWatchSession {
 
     const interChunkDelay = Math.min(writeDelayMs, 20);
     for (let i = 0; i < chunks.length; i += 1) {
-      await writeSingleChunk(chunks[i]);
+      await writeChunkWithRetry(chunks[i]);
       if (i < chunks.length - 1) {
         await new Promise((resolve) => setTimeout(resolve, interChunkDelay));
       }
@@ -799,15 +817,6 @@ export class WebBleWatchSession {
         ok = true;
       } catch {
         // Non-fatal
-      }
-    }
-    if (this.auxReadChar && this.auxReadChar.properties.read) {
-      try {
-        const dv = await this.auxReadChar.readValue();
-        const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
-        this.onDataReceived?.(bytesToHex(bytes), 'Activity Aux (0xFEE4)');
-      } catch {
-        // Optional read-only characteristic
       }
     }
     return ok;
@@ -981,7 +990,6 @@ export class WebBleWatchSession {
     this.device = null;
     this.gatt = null;
     this.activityChar = null;
-    this.auxReadChar = null;
     this.dataOutChar = null;
     this.batteryChar = null;
     this.alertLevelChar = null;

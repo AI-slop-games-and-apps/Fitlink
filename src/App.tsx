@@ -925,28 +925,37 @@ export default function App() {
           resolveProtocolVersion(watch.detectedProtocol, watch.protocolPreference);
         // 1. Read 0xFEE1 directly if the watch exposes a readable activity characteristic
         const readOk = await session.readActivity();
+        if (readOk && !session.isVirtual) {
+          // Allow GATT read/notify state to settle before writing on 0xFEE2
+          await new Promise((resolve) => setTimeout(resolve, 90));
+        }
         // 2. Arm today-reply waiter before sending 0x81 so fast replies are never missed
         const waitToday = session.waitForTodayActivity(1200);
-        const cmdOk = await transmitPacket(
-          'Get Steps & Distance (0x81)',
-          encodeGetTodayActivity(resolved),
-          resolved
-        );
+        const cmdOk = session.isConnected
+          ? await transmitPacket(
+              'Get Steps & Distance (0x81)',
+              encodeGetTodayActivity(resolved),
+              resolved
+            )
+          : false;
         if (!cmdOk) {
           session.clearTodayActivityWait(false);
         }
 
         // 3. Automatically probe & sync previous days (yesterday through 6 days ago)
         let pastDaysSynced = 0;
-        if (cmdOk) {
+        if (cmdOk && session.isConnected) {
           await waitToday;
-          await new Promise((resolve) => setTimeout(resolve, 140));
+          await new Promise((resolve) => setTimeout(resolve, 180));
           let latchedStrategy: HistoryStepStrategy | null = session.historyStepStrategy;
 
           const queryPastDay = async (
             dayOffset: number,
             strategy: HistoryStepStrategy
           ): Promise<boolean> => {
+            if (!session.isConnected) {
+              return false;
+            }
             const packet = encodeGetHistoryActivity(resolved, dayOffset, strategy);
             const expectedCmd = packet[4] ?? 0;
             const waitReply = session.armHistoryProbe(dayOffset, expectedCmd, 1800);
@@ -963,7 +972,12 @@ export default function App() {
           };
 
           if (!latchedStrategy) {
-            for (const candidate of HISTORY_STEP_STRATEGIES) {
+            for (let i = 0; i < HISTORY_STEP_STRATEGIES.length; i += 1) {
+              if (!session.isConnected) break;
+              if (i > 0) {
+                await new Promise((resolve) => setTimeout(resolve, 180));
+              }
+              const candidate = HISTORY_STEP_STRATEGIES[i];
               const matched = await queryPastDay(1, candidate);
               if (matched) {
                 latchedStrategy = candidate;
@@ -987,9 +1001,10 @@ export default function App() {
             }
           }
 
-          if (latchedStrategy) {
+          if (latchedStrategy && session.isConnected) {
             for (let dayOffset = 2; dayOffset <= 6; dayOffset += 1) {
-              await new Promise((resolve) => setTimeout(resolve, 120));
+              if (!session.isConnected) break;
+              await new Promise((resolve) => setTimeout(resolve, 150));
               const matched = await queryPastDay(dayOffset, latchedStrategy);
               if (matched) {
                 pastDaysSynced += 1;
@@ -997,7 +1012,7 @@ export default function App() {
             }
           }
 
-          if (pastDaysSynced === 0) {
+          if (pastDaysSynced === 0 && session.isConnected) {
             if (session.historyStepStrategy !== null) {
               session.setHistoryStepStrategy(null);
             }

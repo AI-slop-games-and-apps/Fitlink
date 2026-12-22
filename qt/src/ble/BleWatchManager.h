@@ -213,7 +213,6 @@ private:
     QLowEnergyService *m_alertNotificationService = nullptr;
 
     QLowEnergyCharacteristic m_activityChar;
-    QLowEnergyCharacteristic m_auxReadChar;
     QLowEnergyCharacteristic m_dataOutChar;
     QLowEnergyCharacteristic m_dataInChar;
     QLowEnergyCharacteristic m_batteryChar;
