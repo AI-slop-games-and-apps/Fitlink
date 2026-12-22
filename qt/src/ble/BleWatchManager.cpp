@@ -40,6 +40,10 @@ BleWatchManager::BleWatchManager(QObject *parent)
     connect(&m_historyProbeTimer, &QTimer::timeout,
             this, &BleWatchManager::onHistoryProbeTimeout);
 
+    m_historyInterProbeTimer.setSingleShot(true);
+    connect(&m_historyInterProbeTimer, &QTimer::timeout,
+            this, &BleWatchManager::sendNextHistoryProbe);
+
     checkBluetoothAvailability();
 }
 
@@ -345,8 +349,12 @@ void BleWatchManager::cleanupConnection() {
 
     m_historyStartTimer.stop();
     m_historyProbeTimer.stop();
+    m_historyInterProbeTimer.stop();
+    m_historySyncToken += 1;
+    m_awaitingTodayActivity = false;
     m_historySyncActive = false;
     m_detectedHistoryStrategy = HistoryStepStrategy::None;
+    m_historyProbeToken = 0;
     m_historyProbeStrategyIdx = 0;
     m_historyProbeDayOffset = 0;
     m_pendingHistoryCommand = 0;
@@ -1083,7 +1091,21 @@ void BleWatchManager::enqueueDeviceInfoQueries() {
 
 void BleWatchManager::finishActiveGattOp(int delayMs) {
     m_gattOpTimeoutTimer.stop();
+    const GattOp finishedOp = m_activeGattOp;
     m_gattOpInFlight = false;
+
+    if (finishedOp.type == GattOp::Type::WriteChar && finishedOp.historySyncToken == m_historySyncToken) {
+        if (finishedOp.isTodayActivityQuery && m_awaitingTodayActivity) {
+            // Start settle timeout only after 0x81 is actually sent on the air
+            m_historyStartTimer.start(950);
+        } else if (finishedOp.isHistoryProbe
+                   && m_historySyncActive
+                   && finishedOp.historyProbeToken == m_historyProbeToken) {
+            // Start reply timeout only after this probe packet actually transmitted
+            m_historyProbeTimer.start(1600);
+        }
+    }
+
     const int wait = std::max(10, delayMs);
     m_gattOpTimer.start(wait);
 }
@@ -1138,12 +1160,40 @@ void BleWatchManager::handleParsedHealth(const ParsedHealthPacket &parsed) {
         return;
     }
     if (parsed.hasSteps) {
+        auto isActivityCmd = [](uint8_t cmd) {
+            return cmd == FeeaCodec::CmdGetTodayActivity
+                || cmd == FeeaCodec::CmdGetActivityLegacy
+                || (cmd >= FeeaCodec::CmdGetPastActivityBase && cmd <= 0x87);
+        };
+
         int resolvedDayOffset = parsed.dayOffset;
+
+        // Fast-skip watches that ignore dayOffset=1 and explicitly echo dayOffset=0 (today's total)
+        if (m_historySyncActive
+            && m_historyProbeDayOffset == 1
+            && m_detectedHistoryStrategy == HistoryStepStrategy::None
+            && parsed.hasExplicitDayOffset
+            && parsed.dayOffset == 0
+            && m_lastTodaySteps > 0
+            && parsed.steps == m_lastTodaySteps
+            && parsed.distanceMeters == m_lastTodayDistance
+            && isActivityCmd(parsed.sourceCommand)) {
+            emit packetLogged(QStringLiteral("system"),
+                              tr("History probe echoed today's total — trying next opcode"),
+                              FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
+                              QStringLiteral("0x%1").arg(parsed.sourceCommand, 2, 16, QLatin1Char('0')).toUpper(),
+                              0,
+                              QStringLiteral("sent"));
+            m_historyProbeTimer.stop();
+            onHistoryProbeTimeout();
+            return;
+        }
 
         if (m_historySyncActive
             && m_historyProbeDayOffset > 0
             && !parsed.hasExplicitDayOffset
-            && parsed.sourceCommand == m_pendingHistoryCommand) {
+            && (parsed.sourceCommand == m_pendingHistoryCommand
+                || (isActivityCmd(parsed.sourceCommand) && isActivityCmd(m_pendingHistoryCommand)))) {
             // Guard against watches that ignore the trailing dayOffset byte on 0x81 and echo today's total
             if (parsed.sourceCommand == FeeaCodec::CmdGetTodayActivity
                 && m_historyProbeDayOffset == 1
@@ -1151,6 +1201,12 @@ void BleWatchManager::handleParsedHealth(const ParsedHealthPacket &parsed) {
                 && m_lastTodaySteps > 0
                 && parsed.steps == m_lastTodaySteps
                 && parsed.distanceMeters == m_lastTodayDistance) {
+                emit packetLogged(QStringLiteral("system"),
+                                  tr("History probe 0x81 01 echoed today's total — trying next opcode"),
+                                  FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
+                                  QStringLiteral("%1 steps").arg(parsed.steps),
+                                  0,
+                                  QStringLiteral("sent"));
                 m_historyProbeTimer.stop();
                 onHistoryProbeTimeout();
                 return;
@@ -1161,6 +1217,13 @@ void BleWatchManager::handleParsedHealth(const ParsedHealthPacket &parsed) {
         if (resolvedDayOffset == 0) {
             m_lastTodaySteps = parsed.steps;
             m_lastTodayDistance = parsed.distanceMeters;
+            if (m_awaitingTodayActivity
+                && (parsed.sourceCommand == FeeaCodec::CmdGetTodayActivity
+                    || parsed.sourceCommand == FeeaCodec::CmdGetActivityLegacy)) {
+                m_awaitingTodayActivity = false;
+                // Today's 0x81 reply arrived — wait briefly for trailing bytes, then begin past-day probing
+                m_historyStartTimer.start(160);
+            }
         }
 
         emit activityDataReceived(resolvedDayOffset, parsed.steps, parsed.distanceMeters);
@@ -1177,11 +1240,18 @@ void BleWatchManager::handleParsedHealth(const ParsedHealthPacket &parsed) {
                 && m_historyProbeStrategyIdx >= 0
                 && m_historyProbeStrategyIdx < 4) {
                 m_detectedHistoryStrategy = kStrategies[m_historyProbeStrategyIdx];
+                emit packetLogged(QStringLiteral("system"),
+                                  tr("History Strategy Matched"),
+                                  FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
+                                  FeeaCodec::historyStrategyCommandLabel(1, m_detectedHistoryStrategy),
+                                  0,
+                                  QStringLiteral("ack"));
             }
             m_historyDaysReceived += 1;
             m_historyProbeDayOffset += 1;
+            m_historyProbeToken += 1;
             if (m_historyProbeDayOffset <= 6) {
-                QTimer::singleShot(90, this, &BleWatchManager::sendNextHistoryProbe);
+                m_historyInterProbeTimer.start(120);
             } else {
                 finishHistorySync();
             }
@@ -1191,7 +1261,12 @@ void BleWatchManager::handleParsedHealth(const ParsedHealthPacket &parsed) {
         emit heartRateReceived(parsed.heartRateBpm);
     }
     if (parsed.hasSpo2) {
-        emit spo2Received(parsed.spo2Percent);
+        // Ignore short 0x82 frames while actively probing past-day step history (0x82 = yesterday)
+        if (!(m_historySyncActive
+              && parsed.sourceCommand == FeeaCodec::CmdGetPastActivityBase
+              && m_pendingHistoryCommand == FeeaCodec::CmdGetPastActivityBase)) {
+            emit spo2Received(parsed.spo2Percent);
+        }
     }
     if (parsed.hasBloodPressure) {
         emit bloodPressureReceived(parsed.systolicMmHg, parsed.diastolicMmHg);
@@ -1350,7 +1425,12 @@ void BleWatchManager::onCharacteristicChanged(const QLowEnergyCharacteristic &ch
     }
 }
 
-bool BleWatchManager::enqueuePacket(const QByteArray &packet, const QString &actionLabel) {
+bool BleWatchManager::enqueuePacket(const QByteArray &packet,
+                                    const QString &actionLabel,
+                                    bool isTodayActivityQuery,
+                                    bool isHistoryProbe,
+                                    quint32 historySyncToken,
+                                    int historyProbeToken) {
     if (m_state != ConnectionState::Connected) {
         emit errorOccurred(tr("Connect a watch before sending commands."));
         return false;
@@ -1378,6 +1458,7 @@ bool BleWatchManager::enqueuePacket(const QByteArray &packet, const QString &act
     const auto activeVersion = FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref);
     const auto chunks = FeeaCodec::chunkPacket(packet, m_mtuSize);
     for (int i = 0; i < chunks.size(); ++i) {
+        const bool isLastChunk = (i + 1 == chunks.size());
         GattOp op;
         op.type = GattOp::Type::WriteChar;
         op.service = m_feeaService;
@@ -1385,7 +1466,13 @@ bool BleWatchManager::enqueuePacket(const QByteArray &packet, const QString &act
         op.value = chunks.at(i);
         op.writeMode = mode;
         op.label = actionLabel;
-        op.postDelayMs = (i + 1 < chunks.size()) ? std::min(m_writeDelayMs, 20) : m_writeDelayMs;
+        op.postDelayMs = isLastChunk ? m_writeDelayMs : std::min(m_writeDelayMs, 20);
+        if (isLastChunk) {
+            op.isTodayActivityQuery = isTodayActivityQuery;
+            op.isHistoryProbe = isHistoryProbe;
+            op.historySyncToken = historySyncToken;
+            op.historyProbeToken = historyProbeToken;
+        }
         m_gattOpQueue.enqueue(op);
     }
 
@@ -1531,6 +1618,17 @@ bool BleWatchManager::requestHealthSync() {
         return false;
     }
 
+    // Cancel any prior history sync cycle before starting a fresh one
+    m_historyStartTimer.stop();
+    m_historyProbeTimer.stop();
+    m_historyInterProbeTimer.stop();
+    m_historySyncToken += 1;
+    m_awaitingTodayActivity = false;
+    m_historySyncActive = false;
+    m_historyDaysReceived = 0;
+    m_historyProbeDayOffset = 0;
+    m_pendingHistoryCommand = 0;
+
     bool sentAny = false;
     // 1. Read live steps/distance characteristic (0xFEE1) if exposed as readable
     if (m_activityChar.isValid() && (m_activityChar.properties() & QLowEnergyCharacteristic::Read)) {
@@ -1538,18 +1636,21 @@ bool BleWatchManager::requestHealthSync() {
         sentAny = true;
     }
 
-    // 2. Query today's steps & distance via 0x81 (empty-payload get request)
+    // 2. Query today's steps & distance via 0x81 (empty-payload get request).
+    //    Past-day probing starts automatically AFTER 0x81 transmits and today's reply settles.
     if (m_dataOutChar.isValid()) {
         const auto version = FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref);
-        if (enqueuePacket(FeeaCodec::encodeGetTodayActivity(version), tr("Get Steps & Distance (0x81)"))) {
+        m_awaitingTodayActivity = true;
+        if (enqueuePacket(FeeaCodec::encodeGetTodayActivity(version),
+                          tr("Get Steps & Distance (0x81)"),
+                          true,
+                          false,
+                          m_historySyncToken,
+                          0)) {
             sentAny = true;
+        } else {
+            m_awaitingTodayActivity = false;
         }
-        // 3. Automatically probe and fetch previous days' steps (1..6 days ago) once today's reply settles
-        m_historyStartTimer.stop();
-        m_historyProbeTimer.stop();
-        m_historySyncActive = false;
-        m_historyDaysReceived = 0;
-        m_historyStartTimer.start(320);
     }
 
     if (!sentAny) {
@@ -1563,6 +1664,7 @@ bool BleWatchManager::requestHealthSync() {
 }
 
 void BleWatchManager::startHistorySync() {
+    m_awaitingTodayActivity = false;
     if (m_state != ConnectionState::Connected || !m_dataOutChar.isValid()) {
         finishHistorySync();
         return;
@@ -1575,6 +1677,7 @@ void BleWatchManager::startHistorySync() {
 }
 
 void BleWatchManager::sendNextHistoryProbe() {
+    m_historyInterProbeTimer.stop();
     if (!m_historySyncActive || m_state != ConnectionState::Connected || !m_dataOutChar.isValid()) {
         finishHistorySync();
         return;
@@ -1601,12 +1704,12 @@ void BleWatchManager::sendNextHistoryProbe() {
     const QString label = FeeaCodec::historyStrategyCommandLabel(m_historyProbeDayOffset, activeStrategy);
 
     m_pendingHistoryCommand = (packet.size() >= 5) ? static_cast<uint8_t>(packet.at(4)) : 0;
-    if (!enqueuePacket(packet, label)) {
+    m_historyProbeToken += 1;
+    // m_historyProbeTimer starts inside finishActiveGattOp() once this packet actually transmits
+    if (!enqueuePacket(packet, label, false, true, m_historySyncToken, m_historyProbeToken)) {
         finishHistorySync();
         return;
     }
-
-    m_historyProbeTimer.start(720);
 }
 
 void BleWatchManager::onHistoryProbeTimeout() {
@@ -1637,16 +1740,27 @@ void BleWatchManager::onHistoryProbeTimeout() {
 void BleWatchManager::finishHistorySync() {
     m_historyStartTimer.stop();
     m_historyProbeTimer.stop();
+    m_historyInterProbeTimer.stop();
+    m_awaitingTodayActivity = false;
     const bool wasActive = m_historySyncActive;
     const int syncedDays = m_historyDaysReceived;
+    if (wasActive && syncedDays == 0 && m_detectedHistoryStrategy != HistoryStepStrategy::None) {
+        // Previously latched strategy returned zero days — allow next sync to re-probe all strategies
+        m_detectedHistoryStrategy = HistoryStepStrategy::None;
+    }
+    if (wasActive && syncedDays == 0) {
+        emit packetLogged(QStringLiteral("system"),
+                          tr("No Past-Day Steps Reply"),
+                          FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
+                          QStringLiteral("Probed 0x81 01, 0x82..0x87, 0x82 01, 0x09 01"),
+                          0,
+                          QStringLiteral("sent"));
+    }
     m_historySyncActive = false;
     m_historyProbeDayOffset = 0;
     m_pendingHistoryCommand = 0;
-    if (wasActive || syncedDays > 0) {
-        emit healthSyncFinished(syncedDays);
-    } else {
-        emit healthSyncFinished(0);
-    }
+    m_historyProbeToken += 1;
+    emit healthSyncFinished(syncedDays);
 }
 
 bool BleWatchManager::requestHeartRateReading() {

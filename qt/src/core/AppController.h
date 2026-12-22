@@ -276,6 +276,7 @@ private:
     QTimer m_spo2MeasureTimer;
     QTimer m_bpMeasureTimer;
     QTimer m_formatTestTimer;
+    QTimer m_activitySyncTimeoutTimer;
 
     bool m_isTestingFormats = false;
     int m_formatTestIndex = 0;

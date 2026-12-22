@@ -132,6 +132,15 @@ AppController::AppController(QObject *parent)
         }
     });
 
+    m_activitySyncTimeoutTimer.setSingleShot(true);
+    m_activitySyncTimeoutTimer.setInterval(24000);
+    connect(&m_activitySyncTimeoutTimer, &QTimer::timeout, this, [this]() {
+        if (m_isSyncingActivity) {
+            m_isSyncingActivity = false;
+            emit activityChanged();
+        }
+    });
+
     m_formatTestTimer.setInterval(1500);
     connect(&m_formatTestTimer, &QTimer::timeout, this, [this]() {
         if (!m_isTestingFormats || !isConnected()) {
@@ -767,18 +776,14 @@ void AppController::refreshActivity() {
         emit toastMessage(tr("Connect a watch before refreshing activity data"), true);
         return;
     }
+    m_activitySyncTimeoutTimer.stop();
     m_isSyncingActivity = true;
     emit activityChanged();
     if (m_ble->requestHealthSync()) {
         m_lastActivitySyncedAt = QDateTime::currentDateTime();
         emit toastMessage(tr("Syncing today and previous days from watch"), false);
-        // Fallback safety timeout in case watch has no 0xFEE2 history path
-        QTimer::singleShot(6500, this, [this]() {
-            if (m_isSyncingActivity) {
-                m_isSyncingActivity = false;
-                emit activityChanged();
-            }
-        });
+        // Cancellable fallback safety timeout covering full multi-day opcode probing
+        m_activitySyncTimeoutTimer.start();
     } else {
         m_isSyncingActivity = false;
         emit activityChanged();
@@ -786,6 +791,7 @@ void AppController::refreshActivity() {
 }
 
 void AppController::onHealthSyncFinished(int pastDaysSynced) {
+    m_activitySyncTimeoutTimer.stop();
     if (m_isSyncingActivity) {
         m_isSyncingActivity = false;
         emit activityChanged();
@@ -795,6 +801,11 @@ void AppController::onHealthSyncFinished(int pastDaysSynced) {
             tr("Synced today + %1 previous %2 from watch")
                 .arg(pastDaysSynced)
                 .arg(pastDaysSynced == 1 ? tr("day") : tr("days")),
+            false
+        );
+    } else {
+        emit toastMessage(
+            tr("Synced today's steps · No past-day reply received (check Device packet log)"),
             false
         );
     }
@@ -930,7 +941,8 @@ void AppController::onBleStateChanged(BleWatchManager::ConnectionState state) {
             m_isMeasuringBloodPressure = false;
             changed = true;
         }
-        if (m_isSyncingActivity) {
+        if (m_isSyncingActivity || m_activitySyncTimeoutTimer.isActive()) {
+            m_activitySyncTimeoutTimer.stop();
             m_isSyncingActivity = false;
             changed = true;
         }
@@ -941,7 +953,7 @@ void AppController::onBleStateChanged(BleWatchManager::ConnectionState state) {
 }
 
 void AppController::onActivityDataReceived(int dayOffset, int steps, int distanceMeters) {
-    const QDate targetDate = QDate::currentDate().addDays(-std::clamp(dayOffset, 0, 6));
+    const QDate targetDate = QDate::currentDate().addDays(-std::clamp(dayOffset, 0, 30));
     const QString key = targetDate.toString(Qt::ISODate);
     const int cleanSteps = std::max(0, steps);
     const int cleanDist = std::max(0, distanceMeters);

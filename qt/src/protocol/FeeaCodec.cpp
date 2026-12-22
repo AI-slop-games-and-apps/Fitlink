@@ -80,6 +80,20 @@ bool decodeStepsAndDistance(const QByteArray &buf, int offset, int &stepsOut, in
     return true;
 }
 
+bool isPlausibleActivityPair(int steps, int distanceMeters) {
+    if (steps < 0 || steps > 200000 || distanceMeters < 0 || distanceMeters > 250000) {
+        return false;
+    }
+    if (steps == 0) {
+        return distanceMeters == 0;
+    }
+    if (distanceMeters == 0) {
+        return true;
+    }
+    const double stride = static_cast<double>(distanceMeters) / static_cast<double>(steps);
+    return stride >= 0.25 && stride <= 2.5;
+}
+
 } // namespace
 
 ProtocolVersion FeeaCodec::detectFromManufacturer(const QString &manufacturerName) {
@@ -202,7 +216,7 @@ QString FeeaCodec::describeIncomingFrame(const QByteArray &frame) {
     if (cmd == CmdGetTimeFormat) return QStringLiteral("Time Format (%1)").arg(hexCmd);
     if (cmd == CmdGetAlarms) return QStringLiteral("Alarms (%1)").arg(hexCmd);
     if (cmd == CmdGetTodayActivity) return QStringLiteral("Steps & Distance (%1)").arg(hexCmd);
-    if (cmd >= CmdGetPastActivityBase && cmd <= 0x87 && frame.size() >= 11) {
+    if (cmd >= CmdGetPastActivityBase && cmd <= 0x87 && frame.size() >= 8) {
         return QStringLiteral("Past Steps (%1)").arg(hexCmd);
     }
     if (cmd == CmdGetActivityLegacy && frame.size() >= 8) {
@@ -578,27 +592,76 @@ ParsedHealthPacket FeeaCodec::parseFeeaHealthResponse(const QByteArray &frame) {
     const QByteArray payload = frame.mid(5);
 
     const bool isPrimaryActivityCmd = (cmd == CmdGetTodayActivity || cmd == CmdGetActivityLegacy);
-    const bool isSequentialPastActivityCmd = (cmd >= CmdGetPastActivityBase && cmd <= 0x87 && payload.size() >= 6);
+    const bool isSequentialPastActivityCmd = (cmd >= CmdGetPastActivityBase && cmd <= 0x87 && payload.size() >= 3);
 
     if ((isPrimaryActivityCmd && payload.size() >= 3) || isSequentialPastActivityCmd) {
-        int offset = 0;
-        out.dayOffset = isSequentialPastActivityCmd ? static_cast<int>(cmd - CmdGetTodayActivity) : 0;
-        out.hasExplicitDayOffset = (cmd >= 0x83 && cmd <= 0x87);
+        const int baseDayOffset = isSequentialPastActivityCmd ? static_cast<int>(cmd - CmdGetTodayActivity) : 0;
+        const bool baseExplicit = (cmd >= 0x83 && cmd <= 0x87);
         out.sourceCommand = cmd;
-        // Only treat byte 0 as dayOffset when payload is 7 (1+6) or 10 (1+9) bytes;
-        // 6-byte [steps_3B, dist_3B] and 9-byte [steps_3B, dist_3B, cal_3B] start at offset 0.
-        if ((payload.size() == 7 || payload.size() == 10) && static_cast<uint8_t>(payload.at(0)) <= 6) {
-            out.dayOffset = static_cast<uint8_t>(payload.at(0));
-            out.hasExplicitDayOffset = true;
-            offset = 1;
+        out.dayOffset = baseDayOffset;
+        out.hasExplicitDayOffset = baseExplicit;
+
+        int chosenSteps = 0;
+        int chosenDist = 0;
+        bool hasDecoded = false;
+
+        // Support variable-length [dayOffset(1), steps(3), dist(3), ...] payloads (7, 8, 9, 10, 12, 13, 16+ bytes)
+        // without misreading a big-endian 0x00 step MSB as dayOffset = 0.
+        if (payload.size() >= 7 && static_cast<uint8_t>(payload.at(0)) <= 7) {
+            int shiftedSteps = 0;
+            int shiftedDist = 0;
+            int unshiftedSteps = 0;
+            int unshiftedDist = 0;
+            auto hasValidRawDist = [&payload](int off) {
+                if (payload.size() < off + 6) {
+                    return true;
+                }
+                const int dBE = readUint24BE(payload, off + 3);
+                const int dLE = readUint24LE(payload, off + 3);
+                return (dBE >= 0 && dBE <= 250000) || (dLE >= 0 && dLE <= 250000);
+            };
+            const bool shiftedValid = decodeStepsAndDistance(payload, 1, shiftedSteps, shiftedDist);
+            const bool unshiftedValid = decodeStepsAndDistance(payload, 0, unshiftedSteps, unshiftedDist);
+            const bool shiftedDistRawOk = hasValidRawDist(1);
+            const bool unshiftedDistRawOk = hasValidRawDist(0);
+            const bool shiftedOk = shiftedValid && shiftedDistRawOk && isPlausibleActivityPair(shiftedSteps, shiftedDist);
+            const bool unshiftedOk = unshiftedValid && unshiftedDistRawOk && isPlausibleActivityPair(unshiftedSteps, unshiftedDist);
+            const bool isOffsetFramedLen = (payload.size() % 3 == 1); // 7, 10, 13, 16...
+            const uint8_t firstByte = static_cast<uint8_t>(payload.at(0));
+
+            const bool chooseShifted = shiftedOk
+                && (!unshiftedOk || (isOffsetFramedLen && (firstByte >= 1 || !unshiftedValid || shiftedSteps < unshiftedSteps)));
+
+            if (chooseShifted) {
+                chosenSteps = shiftedSteps;
+                chosenDist = shiftedDist;
+                out.dayOffset = firstByte;
+                out.hasExplicitDayOffset = true;
+                hasDecoded = true;
+            } else if (unshiftedValid && unshiftedDistRawOk) {
+                chosenSteps = unshiftedSteps;
+                chosenDist = unshiftedDist;
+                hasDecoded = true;
+            } else if (shiftedValid) {
+                chosenSteps = shiftedSteps;
+                chosenDist = shiftedDist;
+                out.dayOffset = firstByte;
+                out.hasExplicitDayOffset = true;
+                hasDecoded = true;
+            } else if (unshiftedValid) {
+                chosenSteps = unshiftedSteps;
+                chosenDist = unshiftedDist;
+                hasDecoded = true;
+            }
+        } else {
+            hasDecoded = decodeStepsAndDistance(payload, 0, chosenSteps, chosenDist);
         }
-        int steps = 0;
-        int dist = 0;
-        if (decodeStepsAndDistance(payload, offset, steps, dist)) {
+
+        if (hasDecoded) {
             out.hasSteps = true;
-            out.steps = steps;
+            out.steps = chosenSteps;
             out.hasDistanceMeters = true;
-            out.distanceMeters = dist;
+            out.distanceMeters = chosenDist;
             out.valid = true;
             return out;
         }
@@ -671,6 +734,7 @@ ParsedHealthPacket FeeaCodec::parseFeeaHealthResponse(const QByteArray &frame) {
             const int candidate = static_cast<uint8_t>(payload.at(i));
             if (candidate >= 70 && candidate <= 100) {
                 out.hasSpo2 = true;
+                out.sourceCommand = cmd;
                 out.spo2Percent = candidate;
                 out.valid = true;
                 return out;

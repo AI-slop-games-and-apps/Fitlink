@@ -231,7 +231,7 @@ export function describeIncomingFrame(frame: Uint8Array): string {
   )
     return `Heart Rate (${hexCmd})`;
   if (cmd === FEEA_CMD.GET_TODAY_ACTIVITY) return `Steps & Distance (${hexCmd})`;
-  if (cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87 && frame.length >= 11) {
+  if (cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87 && frame.length >= 8) {
     return `Past Steps (${hexCmd})`;
   }
   if (cmd === FEEA_CMD.GET_ACTIVITY_LEGACY && frame.length >= 8) {
@@ -566,6 +566,20 @@ function decodeStepsAndDistance(
   return { steps, distanceMeters };
 }
 
+function isPlausibleActivityPair(steps: number, distanceMeters: number): boolean {
+  if (steps < 0 || steps > 200_000 || distanceMeters < 0 || distanceMeters > 250_000) {
+    return false;
+  }
+  if (steps === 0) {
+    return distanceMeters === 0;
+  }
+  if (distanceMeters === 0) {
+    return true;
+  }
+  const stride = distanceMeters / steps;
+  return stride >= 0.25 && stride <= 2.5;
+}
+
 export function parseFee1Activity(value: Uint8Array): ParsedHealthPacket {
   const empty: ParsedHealthPacket = {
     type: 'none',
@@ -662,22 +676,59 @@ export function parseFeeaHealthResponse(frame: Uint8Array): ParsedHealthPacket {
   const isPrimaryActivityCmd =
     cmd === FEEA_CMD.GET_TODAY_ACTIVITY || cmd === FEEA_CMD.GET_ACTIVITY_LEGACY;
   const isSequentialPastActivityCmd =
-    cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87 && payload.length >= 6;
+    cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87 && payload.length >= 3;
 
   if ((isPrimaryActivityCmd && payload.length >= 3) || isSequentialPastActivityCmd) {
-    let offset = 0;
-    let dayOffset = isSequentialPastActivityCmd ? cmd - FEEA_CMD.GET_TODAY_ACTIVITY : 0;
-    let hasExplicitDayOffset = cmd >= 0x83 && cmd <= 0x87;
+    const baseDayOffset = isSequentialPastActivityCmd ? cmd - FEEA_CMD.GET_TODAY_ACTIVITY : 0;
+    const baseExplicit = cmd >= 0x83 && cmd <= 0x87;
 
-    // Only treat byte 0 as a dayOffset when the payload explicitly carries 1 + 6 or 1 + 9 bytes.
-    // Standard 6-byte [steps(3), dist(3)] or 9-byte [steps(3), dist(3), cal(3)] payloads start at 0.
-    if ((payload.length === 7 || payload.length === 10) && payload[0] <= 6) {
-      dayOffset = payload[0];
-      offset = 1;
-      hasExplicitDayOffset = true;
+    let decoded: { steps: number; distanceMeters: number } | null = null;
+    let dayOffset = baseDayOffset;
+    let hasExplicitDayOffset = baseExplicit;
+
+    // Support variable-length [dayOffset(1), steps(3), dist(3), ...] payloads (7, 8, 9, 10, 12, 13, 16+ bytes)
+    // without misreading a big-endian 0x00 step MSB as dayOffset = 0.
+    if (payload.length >= 7 && payload[0] <= 7) {
+      const shifted = decodeStepsAndDistance(payload, 1);
+      const unshifted = decodeStepsAndDistance(payload, 0);
+      const hasValidRawDist = (off: number): boolean => {
+        if (payload.length < off + 6) return true;
+        const dBE = readUint24BE(payload, off + 3);
+        const dLE = readUint24LE(payload, off + 3);
+        return dBE <= 250_000 || dLE <= 250_000;
+      };
+      const shiftedOk =
+        shifted !== null &&
+        hasValidRawDist(1) &&
+        isPlausibleActivityPair(shifted.steps, shifted.distanceMeters);
+      const unshiftedOk =
+        unshifted !== null &&
+        hasValidRawDist(0) &&
+        isPlausibleActivityPair(unshifted.steps, unshifted.distanceMeters);
+      const isOffsetFramedLen = payload.length % 3 === 1; // 7, 10, 13, 16...
+
+      const chooseShifted =
+        shiftedOk &&
+        (!unshiftedOk ||
+          (isOffsetFramedLen && (payload[0] >= 1 || shifted.steps < (unshifted?.steps ?? Infinity))));
+
+      if (chooseShifted && shifted) {
+        decoded = shifted;
+        dayOffset = payload[0];
+        hasExplicitDayOffset = true;
+      } else if (unshifted && hasValidRawDist(0)) {
+        decoded = unshifted;
+      } else if (shifted) {
+        decoded = shifted;
+        dayOffset = payload[0];
+        hasExplicitDayOffset = true;
+      } else if (unshifted) {
+        decoded = unshifted;
+      }
+    } else {
+      decoded = decodeStepsAndDistance(payload, 0);
     }
 
-    const decoded = decodeStepsAndDistance(payload, offset);
     if (decoded) {
       return {
         ...empty,
@@ -746,6 +797,7 @@ export function parseFeeaHealthResponse(frame: Uint8Array): ParsedHealthPacket {
         return {
           ...empty,
           type: 'spo2',
+          sourceCommand: cmd,
           spo2Percent: spo2,
         };
       }

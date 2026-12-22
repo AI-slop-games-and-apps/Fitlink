@@ -100,6 +100,8 @@ export class WebBleWatchSession {
   private pendingHistoryCommand = 0;
   private pendingHistoryTimer: number | null = null;
   private pendingHistoryResolver: ((matched: boolean) => void) | null = null;
+  private pendingTodayTimer: number | null = null;
+  private pendingTodayResolver: ((received: boolean) => void) | null = null;
   private lastTodaySteps = -1;
   private lastTodayDistance = -1;
 
@@ -129,7 +131,29 @@ export class WebBleWatchSession {
     this.detectedHistoryStrategy = strategy;
   }
 
-  armHistoryProbe(dayOffset: number, expectedCommand: number, timeoutMs = 680): Promise<boolean> {
+  waitForTodayActivity(timeoutMs = 1200): Promise<boolean> {
+    this.clearTodayActivityWait(false);
+    return new Promise<boolean>((resolve) => {
+      this.pendingTodayResolver = resolve;
+      this.pendingTodayTimer = window.setTimeout(() => {
+        this.clearTodayActivityWait(false);
+      }, timeoutMs);
+    });
+  }
+
+  clearTodayActivityWait(received = false): void {
+    if (this.pendingTodayTimer !== null) {
+      window.clearTimeout(this.pendingTodayTimer);
+      this.pendingTodayTimer = null;
+    }
+    const resolver = this.pendingTodayResolver;
+    this.pendingTodayResolver = null;
+    if (resolver) {
+      resolver(received);
+    }
+  }
+
+  armHistoryProbe(dayOffset: number, expectedCommand: number, timeoutMs = 1800): Promise<boolean> {
     this.clearHistoryProbe(false);
     this.pendingHistoryDayOffset = dayOffset;
     this.pendingHistoryCommand = expectedCommand & 0xff;
@@ -818,10 +842,31 @@ export class WebBleWatchSession {
     if (parsed.type === 'activity') {
       let resolvedDayOffset = parsed.dayOffset;
 
+      const isActivityCmd = (cmd: number): boolean =>
+        cmd === FEEA_CMD.GET_TODAY_ACTIVITY ||
+        cmd === FEEA_CMD.GET_ACTIVITY_LEGACY ||
+        (cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87);
+
+      // Fast-skip watches that ignore dayOffset=1 and explicitly echo dayOffset=0 (today's total)
+      if (
+        this.pendingHistoryDayOffset === 1 &&
+        this.detectedHistoryStrategy === null &&
+        parsed.hasExplicitDayOffset &&
+        parsed.dayOffset === 0 &&
+        this.lastTodaySteps > 0 &&
+        parsed.steps === this.lastTodaySteps &&
+        parsed.distanceMeters === this.lastTodayDistance &&
+        isActivityCmd(parsed.sourceCommand)
+      ) {
+        this.clearHistoryProbe(false);
+        return;
+      }
+
       if (
         this.pendingHistoryDayOffset > 0 &&
         !parsed.hasExplicitDayOffset &&
-        parsed.sourceCommand === this.pendingHistoryCommand
+        (parsed.sourceCommand === this.pendingHistoryCommand ||
+          (isActivityCmd(parsed.sourceCommand) && isActivityCmd(this.pendingHistoryCommand)))
       ) {
         // Guard against watches that ignore the trailing dayOffset byte on 0x81 and echo today's exact total
         if (
@@ -841,6 +886,13 @@ export class WebBleWatchSession {
       if (resolvedDayOffset === 0 && parsed.steps >= 0) {
         this.lastTodaySteps = parsed.steps;
         this.lastTodayDistance = parsed.distanceMeters;
+        if (
+          this.pendingTodayResolver &&
+          (parsed.sourceCommand === FEEA_CMD.GET_TODAY_ACTIVITY ||
+            parsed.sourceCommand === FEEA_CMD.GET_ACTIVITY_LEGACY)
+        ) {
+          this.clearTodayActivityWait(true);
+        }
       }
 
       this.onActivityDataReceived?.(resolvedDayOffset, parsed.steps, parsed.distanceMeters);
@@ -851,6 +903,13 @@ export class WebBleWatchSession {
     } else if (parsed.type === 'heartRate') {
       this.onHeartRateReceived?.(parsed.heartRateBpm);
     } else if (parsed.type === 'spo2') {
+      // Ignore 0x82 short responses while actively probing past-day step history (0x82 = yesterday)
+      if (
+        parsed.sourceCommand === FEEA_CMD.GET_PAST_ACTIVITY_BASE &&
+        this.pendingHistoryCommand === FEEA_CMD.GET_PAST_ACTIVITY_BASE
+      ) {
+        return;
+      }
       this.onSpo2Received?.(parsed.spo2Percent);
     } else if (parsed.type === 'bloodPressure') {
       this.onBloodPressureReceived?.(parsed.systolicMmHg, parsed.diastolicMmHg);
@@ -864,6 +923,7 @@ export class WebBleWatchSession {
   }
 
   private cleanupHandles(): void {
+    this.clearTodayActivityWait(false);
     this.clearHistoryProbe(false);
     this.detectedHistoryStrategy = null;
     this.lastTodaySteps = -1;

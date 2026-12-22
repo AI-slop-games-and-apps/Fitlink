@@ -32,6 +32,10 @@ struct GattOp {
     QLowEnergyService::WriteMode writeMode = QLowEnergyService::WriteWithoutResponse;
     QString label;
     int postDelayMs = 40;
+    bool isTodayActivityQuery = false;
+    bool isHistoryProbe = false;
+    quint32 historySyncToken = 0;
+    int historyProbeToken = 0;
 };
 
 class BleWatchManager : public QObject {
@@ -170,7 +174,12 @@ private:
 
     void enqueueReadChar(QLowEnergyService *service, const QLowEnergyCharacteristic &characteristic, const QString &label);
     void enqueueSubscribeToNotify(QLowEnergyService *service, const QLowEnergyCharacteristic &characteristic, const QString &label);
-    bool enqueuePacket(const QByteArray &packet, const QString &actionLabel);
+    bool enqueuePacket(const QByteArray &packet,
+                       const QString &actionLabel,
+                       bool isTodayActivityQuery = false,
+                       bool isHistoryProbe = false,
+                       quint32 historySyncToken = 0,
+                       int historyProbeToken = 0);
     void finishActiveGattOp(int delayMs);
     void startHistorySync();
     void sendNextHistoryProbe();
@@ -240,7 +249,10 @@ private:
 
     // Adaptive multi-day step history prober state
     HistoryStepStrategy m_detectedHistoryStrategy = HistoryStepStrategy::None;
+    bool m_awaitingTodayActivity = false;
     bool m_historySyncActive = false;
+    quint32 m_historySyncToken = 0;
+    int m_historyProbeToken = 0;
     int m_historyProbeStrategyIdx = 0;
     int m_historyProbeDayOffset = 0;
     uint8_t m_pendingHistoryCommand = 0;
@@ -249,6 +261,7 @@ private:
     int m_lastTodayDistance = -1;
     QTimer m_historyStartTimer;
     QTimer m_historyProbeTimer;
+    QTimer m_historyInterProbeTimer;
 };
 
 } // namespace fitlink

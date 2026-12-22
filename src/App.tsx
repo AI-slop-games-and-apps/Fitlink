@@ -531,6 +531,7 @@ export default function App() {
   const [packetLog, setPacketLog] = useState<PacketLogEntry[]>([]);
   const [activityState, setActivityState] = useState<ActivityState>(initial.activityState);
   const [isSyncingActivity, setIsSyncingActivity] = useState(false);
+  const isSyncingActivityRef = useRef(false);
   const [isMeasuringHeartRate, setIsMeasuringHeartRate] = useState(false);
   const [isContinuousHeartRate, setIsContinuousHeartRate] = useState(false);
   const [continuousHeartRateStep, setContinuousHeartRateStep] = useState(0);
@@ -912,6 +913,10 @@ export default function App() {
         }
         return;
       }
+      if (isSyncingActivityRef.current) {
+        return;
+      }
+      isSyncingActivityRef.current = true;
       setIsSyncingActivity(true);
       try {
         const session = sessionRef.current!;
@@ -920,17 +925,22 @@ export default function App() {
           resolveProtocolVersion(watch.detectedProtocol, watch.protocolPreference);
         // 1. Read 0xFEE1 directly if the watch exposes a readable activity characteristic
         const readOk = await session.readActivity();
-        // 2. Send the empty-payload 0x81 get request for today's steps & distance
+        // 2. Arm today-reply waiter before sending 0x81 so fast replies are never missed
+        const waitToday = session.waitForTodayActivity(1200);
         const cmdOk = await transmitPacket(
           'Get Steps & Distance (0x81)',
           encodeGetTodayActivity(resolved),
           resolved
         );
+        if (!cmdOk) {
+          session.clearTodayActivityWait(false);
+        }
 
         // 3. Automatically probe & sync previous days (yesterday through 6 days ago)
         let pastDaysSynced = 0;
         if (cmdOk) {
-          await new Promise((resolve) => setTimeout(resolve, 260));
+          await waitToday;
+          await new Promise((resolve) => setTimeout(resolve, 140));
           let latchedStrategy: HistoryStepStrategy | null = session.historyStepStrategy;
 
           const queryPastDay = async (
@@ -939,7 +949,7 @@ export default function App() {
           ): Promise<boolean> => {
             const packet = encodeGetHistoryActivity(resolved, dayOffset, strategy);
             const expectedCmd = packet[4] ?? 0;
-            const waitReply = session.armHistoryProbe(dayOffset, expectedCmd, 680);
+            const waitReply = session.armHistoryProbe(dayOffset, expectedCmd, 1800);
             const sent = await transmitPacket(
               historyStrategyCommandLabel(dayOffset, strategy),
               packet,
@@ -959,6 +969,14 @@ export default function App() {
                 latchedStrategy = candidate;
                 session.setHistoryStepStrategy(candidate);
                 pastDaysSynced += 1;
+                appendLog({
+                  direction: 'system',
+                  actionLabel: 'History Strategy Matched',
+                  protocolLabel: formatProtocolLabel(resolved),
+                  hexPreview: historyStrategyCommandLabel(1, candidate),
+                  chunkCount: 0,
+                  status: 'ack',
+                });
                 break;
               }
             }
@@ -971,12 +989,26 @@ export default function App() {
 
           if (latchedStrategy) {
             for (let dayOffset = 2; dayOffset <= 6; dayOffset += 1) {
-              await new Promise((resolve) => setTimeout(resolve, 90));
+              await new Promise((resolve) => setTimeout(resolve, 120));
               const matched = await queryPastDay(dayOffset, latchedStrategy);
               if (matched) {
                 pastDaysSynced += 1;
               }
             }
+          }
+
+          if (pastDaysSynced === 0) {
+            if (session.historyStepStrategy !== null) {
+              session.setHistoryStepStrategy(null);
+            }
+            appendLog({
+              direction: 'system',
+              actionLabel: 'No Past-Day Steps Reply',
+              protocolLabel: formatProtocolLabel(resolved),
+              hexPreview: 'Probed 0x81 01, 0x82..0x87, 0x82 01, 0x09 01',
+              chunkCount: 0,
+              status: 'sent',
+            });
           }
         }
 
@@ -989,17 +1021,18 @@ export default function App() {
             showToast(
               pastDaysSynced > 0
                 ? `Synced today + ${pastDaysSynced} previous ${pastDaysSynced === 1 ? 'day' : 'days'} from watch`
-                : 'Requested today & past-day steps from watch'
+                : "Synced today's steps · No past-day reply received (check Device packet log)"
             );
           }
         } else if (!silent) {
           showToast('Unable to request steps and distance from watch', true);
         }
       } finally {
+        isSyncingActivityRef.current = false;
         setIsSyncingActivity(false);
       }
     },
-    [showToast, transmitPacket, watch.detectedProtocol, watch.isConnected, watch.protocolPreference]
+    [appendLog, showToast, transmitPacket, watch.detectedProtocol, watch.isConnected, watch.protocolPreference]
   );
 
   const stopContinuousHeartRate = useCallback(
