@@ -87,6 +87,7 @@ export class WebBleWatchSession {
   private device: WebBleDevice | null = null;
   private gatt: WebBleGattServer | null = null;
   private activityChar: WebBleCharacteristic | null = null;
+  private auxReadChar: WebBleCharacteristic | null = null;
   private dataOutChar: WebBleCharacteristic | null = null;
   private batteryChar: WebBleCharacteristic | null = null;
   private alertLevelChar: WebBleCharacteristic | null = null;
@@ -104,6 +105,7 @@ export class WebBleWatchSession {
   private pendingTodayResolver: ((received: boolean) => void) | null = null;
   private lastTodaySteps = -1;
   private lastTodayDistance = -1;
+  private lastToday0x81RawHex = '';
 
   onDisconnected?: () => void;
   onBatteryChanged?: (level: number) => void;
@@ -133,6 +135,7 @@ export class WebBleWatchSession {
 
   waitForTodayActivity(timeoutMs = 1200): Promise<boolean> {
     this.clearTodayActivityWait(false);
+    this.lastToday0x81RawHex = '';
     return new Promise<boolean>((resolve) => {
       this.pendingTodayResolver = resolve;
       this.pendingTodayTimer = window.setTimeout(() => {
@@ -296,6 +299,7 @@ export class WebBleWatchSession {
         .join(' ');
 
       this.activityChar = chars.find((c) => c.uuid === GATT_UUIDS.CHAR_ACTIVITY) ?? null;
+      this.auxReadChar = chars.find((c) => c.uuid === GATT_UUIDS.CHAR_AUX_READ) ?? null;
       this.dataOutChar =
         chars.find((c) => c.uuid === GATT_UUIDS.CHAR_DATA_OUT) ??
         chars.find((c) => c.uuid === GATT_UUIDS.CHAR_DATA_OUT_ALT) ??
@@ -785,16 +789,28 @@ export class WebBleWatchSession {
       this.dispatchParsedHealth(parseFee1Activity(raw));
       return true;
     }
-    if (!this.activityChar || !this.activityChar.properties.read) return false;
-    try {
-      const dv = await this.activityChar.readValue();
-      const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
-      this.onDataReceived?.(bytesToHex(bytes), 'Activity Telemetry (0xFEE1)');
-      this.dispatchParsedHealth(parseFee1Activity(bytes));
-      return true;
-    } catch {
-      return false;
+    let ok = false;
+    if (this.activityChar && this.activityChar.properties.read) {
+      try {
+        const dv = await this.activityChar.readValue();
+        const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+        this.onDataReceived?.(bytesToHex(bytes), 'Activity Telemetry (0xFEE1)');
+        this.dispatchParsedHealth(parseFee1Activity(bytes));
+        ok = true;
+      } catch {
+        // Non-fatal
+      }
     }
+    if (this.auxReadChar && this.auxReadChar.properties.read) {
+      try {
+        const dv = await this.auxReadChar.readValue();
+        const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+        this.onDataReceived?.(bytesToHex(bytes), 'Activity Aux (0xFEE4)');
+      } catch {
+        // Optional read-only characteristic
+      }
+    }
+    return ok;
   }
 
   disconnect(): void {
@@ -833,9 +849,35 @@ export class WebBleWatchSession {
         this.rxExpectedLen = 0;
       }
 
-      this.onDataReceived?.(bytesToHex(complete), describeIncomingFrame(complete));
-      this.dispatchParsedHealth(parseFeeaHealthResponse(complete));
+      const frameHex = bytesToHex(complete);
+      this.onDataReceived?.(frameHex, describeIncomingFrame(complete));
+      this.processCompleteFeeaFrame(complete, frameHex);
     }
+  }
+
+  private processCompleteFeeaFrame(complete: Uint8Array, frameHex: string): void {
+    const parsed = parseFeeaHealthResponse(complete);
+    const cmd = complete.length >= 5 ? complete[4] : 0;
+
+    if (this.pendingTodayResolver && cmd === FEEA_CMD.GET_TODAY_ACTIVITY) {
+      this.lastToday0x81RawHex = frameHex;
+      this.clearTodayActivityWait(true);
+    }
+
+    // Fast-skip probes during strategy discovery that return a non-step reply (e.g. 4B 00 00 00 00)
+    // or an exact byte-for-byte echo of today's 0x81 reply.
+    if (
+      this.pendingHistoryDayOffset === 1 &&
+      this.detectedHistoryStrategy === null &&
+      cmd === this.pendingHistoryCommand &&
+      (parsed.type !== 'activity' ||
+        (this.lastToday0x81RawHex.length > 0 && frameHex === this.lastToday0x81RawHex))
+    ) {
+      this.clearHistoryProbe(false);
+      return;
+    }
+
+    this.dispatchParsedHealth(parsed);
   }
 
   private dispatchParsedHealth(parsed: ReturnType<typeof parseFeeaHealthResponse>): void {
@@ -847,19 +889,26 @@ export class WebBleWatchSession {
         cmd === FEEA_CMD.GET_ACTIVITY_LEGACY ||
         (cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87);
 
-      // Fast-skip watches that ignore dayOffset=1 and explicitly echo dayOffset=0 (today's total)
+      // During strategy discovery, never latch on an all-zero response or an explicit today echo
       if (
         this.pendingHistoryDayOffset === 1 &&
         this.detectedHistoryStrategy === null &&
-        parsed.hasExplicitDayOffset &&
-        parsed.dayOffset === 0 &&
-        this.lastTodaySteps > 0 &&
-        parsed.steps === this.lastTodaySteps &&
-        parsed.distanceMeters === this.lastTodayDistance &&
         isActivityCmd(parsed.sourceCommand)
       ) {
-        this.clearHistoryProbe(false);
-        return;
+        if (parsed.steps === 0 && parsed.distanceMeters === 0) {
+          this.clearHistoryProbe(false);
+          return;
+        }
+        if (
+          parsed.hasExplicitDayOffset &&
+          parsed.dayOffset === 0 &&
+          this.lastTodaySteps > 0 &&
+          parsed.steps === this.lastTodaySteps &&
+          parsed.distanceMeters === this.lastTodayDistance
+        ) {
+          this.clearHistoryProbe(false);
+          return;
+        }
       }
 
       if (
@@ -883,7 +932,7 @@ export class WebBleWatchSession {
         resolvedDayOffset = this.pendingHistoryDayOffset;
       }
 
-      if (resolvedDayOffset === 0 && parsed.steps >= 0) {
+      if (resolvedDayOffset === 0 && (parsed.steps > 0 || this.lastTodaySteps < 0)) {
         this.lastTodaySteps = parsed.steps;
         this.lastTodayDistance = parsed.distanceMeters;
         if (
@@ -928,9 +977,11 @@ export class WebBleWatchSession {
     this.detectedHistoryStrategy = null;
     this.lastTodaySteps = -1;
     this.lastTodayDistance = -1;
+    this.lastToday0x81RawHex = '';
     this.device = null;
     this.gatt = null;
     this.activityChar = null;
+    this.auxReadChar = null;
     this.dataOutChar = null;
     this.batteryChar = null;
     this.alertLevelChar = null;

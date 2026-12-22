@@ -592,7 +592,7 @@ ParsedHealthPacket FeeaCodec::parseFeeaHealthResponse(const QByteArray &frame) {
     const QByteArray payload = frame.mid(5);
 
     const bool isPrimaryActivityCmd = (cmd == CmdGetTodayActivity || cmd == CmdGetActivityLegacy);
-    const bool isSequentialPastActivityCmd = (cmd >= CmdGetPastActivityBase && cmd <= 0x87 && payload.size() >= 3);
+    const bool isSequentialPastActivityCmd = (cmd >= CmdGetPastActivityBase && cmd <= 0x87 && payload.size() >= 6);
 
     if ((isPrimaryActivityCmd && payload.size() >= 3) || isSequentialPastActivityCmd) {
         const int baseDayOffset = isSequentialPastActivityCmd ? static_cast<int>(cmd - CmdGetTodayActivity) : 0;
@@ -605,9 +605,46 @@ ParsedHealthPacket FeeaCodec::parseFeeaHealthResponse(const QByteArray &frame) {
         int chosenDist = 0;
         bool hasDecoded = false;
 
-        // Support variable-length [dayOffset(1), steps(3), dist(3), ...] payloads (7, 8, 9, 10, 12, 13, 16+ bytes)
-        // without misreading a big-endian 0x00 step MSB as dayOffset = 0.
-        if (payload.size() >= 7 && static_cast<uint8_t>(payload.at(0)) <= 7) {
+        // Support hourly (24x uint16 = 48B) or half-hourly (48x uint16 = 96B) step bucket arrays
+        // with optional 1-byte dayOffset header (49B or 97B).
+        const bool isBucketArray = (payload.size() == 48 || payload.size() == 49
+                                    || payload.size() == 96 || payload.size() == 97);
+        if (isBucketArray) {
+            const bool hasLeadDay = (payload.size() % 2 == 1);
+            const int start = hasLeadDay ? 1 : 0;
+            const int bucketCount = static_cast<int>(payload.size() - start) / 2;
+            int sumLE = 0;
+            int sumBE = 0;
+            bool lePlausible = true;
+            bool bePlausible = true;
+            for (int i = 0; i < bucketCount; ++i) {
+                const int b0 = static_cast<uint8_t>(payload.at(start + i * 2));
+                const int b1 = static_cast<uint8_t>(payload.at(start + i * 2 + 1));
+                const int vLE = b0 | (b1 << 8);
+                const int vBE = (b0 << 8) | b1;
+                if (vLE > 25000) lePlausible = false;
+                if (vBE > 25000) bePlausible = false;
+                sumLE += vLE;
+                sumBE += vBE;
+            }
+            int picked = -1;
+            if (lePlausible && sumLE <= 200000 && (!bePlausible || sumLE <= sumBE)) {
+                picked = sumLE;
+            } else if (bePlausible && sumBE <= 200000) {
+                picked = sumBE;
+            }
+            if (picked >= 0) {
+                if (hasLeadDay && static_cast<uint8_t>(payload.at(0)) <= 7) {
+                    out.dayOffset = static_cast<uint8_t>(payload.at(0));
+                    out.hasExplicitDayOffset = true;
+                }
+                chosenSteps = picked;
+                chosenDist = static_cast<int>(std::lround(picked * 0.75));
+                hasDecoded = true;
+            }
+        } else if (payload.size() >= 7 && static_cast<uint8_t>(payload.at(0)) <= 7) {
+            // Support variable-length [dayOffset(1), steps(3), dist(3), ...] payloads (7, 8, 9, 10, 12, 13, 16+ bytes)
+            // without misreading a big-endian 0x00 step MSB as dayOffset = 0.
             int shiftedSteps = 0;
             int shiftedDist = 0;
             int unshiftedSteps = 0;
@@ -653,8 +690,18 @@ ParsedHealthPacket FeeaCodec::parseFeeaHealthResponse(const QByteArray &frame) {
                 chosenDist = unshiftedDist;
                 hasDecoded = true;
             }
-        } else {
+        } else if (payload.size() >= 6) {
             hasDecoded = decodeStepsAndDistance(payload, 0, chosenSteps, chosenDist);
+        } else {
+            // Short 3..5 byte payloads (e.g., 4-byte 0x81 status reply 00 00 00 00 on MOYOUNG-V2)
+            // must NOT be treated as 0-step activity records.
+            int candidateSteps = 0;
+            int candidateDist = 0;
+            if (decodeStepsAndDistance(payload, 0, candidateSteps, candidateDist) && candidateSteps > 0) {
+                chosenSteps = candidateSteps;
+                chosenDist = candidateDist;
+                hasDecoded = true;
+            }
         }
 
         if (hasDecoded) {

@@ -67,6 +67,7 @@ inline const QBluetoothUuid ServiceFeea(QStringLiteral("0000feea-0000-1000-8000-
 inline const QBluetoothUuid CharActivity(QStringLiteral("0000fee1-0000-1000-8000-00805f9b34fb"));
 inline const QBluetoothUuid CharDataOut(QStringLiteral("0000fee2-0000-1000-8000-00805f9b34fb"));
 inline const QBluetoothUuid CharDataIn(QStringLiteral("0000fee3-0000-1000-8000-00805f9b34fb"));
+inline const QBluetoothUuid CharAuxRead(QStringLiteral("0000fee4-0000-1000-8000-00805f9b34fb"));
 inline const QBluetoothUuid CharDataOutAlt(QStringLiteral("0000fee5-0000-1000-8000-00805f9b34fb"));
 
 inline const QBluetoothUuid ServiceBattery(QBluetoothUuid::ServiceClassUuid::BatteryService);

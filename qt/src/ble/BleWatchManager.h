@@ -213,6 +213,7 @@ private:
     QLowEnergyService *m_alertNotificationService = nullptr;
 
     QLowEnergyCharacteristic m_activityChar;
+    QLowEnergyCharacteristic m_auxReadChar;
     QLowEnergyCharacteristic m_dataOutChar;
     QLowEnergyCharacteristic m_dataInChar;
     QLowEnergyCharacteristic m_batteryChar;
@@ -259,6 +260,7 @@ private:
     int m_historyDaysReceived = 0;
     int m_lastTodaySteps = -1;
     int m_lastTodayDistance = -1;
+    QString m_lastToday0x81RawHex;
     QTimer m_historyStartTimer;
     QTimer m_historyProbeTimer;
     QTimer m_historyInterProbeTimer;

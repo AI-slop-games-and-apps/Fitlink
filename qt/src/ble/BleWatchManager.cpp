@@ -361,6 +361,7 @@ void BleWatchManager::cleanupConnection() {
     m_historyDaysReceived = 0;
     m_lastTodaySteps = -1;
     m_lastTodayDistance = -1;
+    m_lastToday0x81RawHex.clear();
 
     auto deleteService = [](QLowEnergyService *&svc) {
         if (svc) {
@@ -378,6 +379,7 @@ void BleWatchManager::cleanupConnection() {
     deleteService(m_alertNotificationService);
 
     m_activityChar = QLowEnergyCharacteristic();
+    m_auxReadChar = QLowEnergyCharacteristic();
     m_dataOutChar = QLowEnergyCharacteristic();
     m_dataInChar = QLowEnergyCharacteristic();
     m_batteryChar = QLowEnergyCharacteristic();
@@ -759,6 +761,7 @@ bool BleWatchManager::populateFeeaCharacteristics(bool enqueueSetupOps) {
     }
 
     m_activityChar = m_feeaService->characteristic(GattUuids::CharActivity);
+    m_auxReadChar = m_feeaService->characteristic(GattUuids::CharAuxRead);
     m_dataOutChar = m_feeaService->characteristic(GattUuids::CharDataOut);
     if (!m_dataOutChar.isValid()) {
         m_dataOutChar = m_feeaService->characteristic(GattUuids::CharDataOutAlt);
@@ -1168,25 +1171,37 @@ void BleWatchManager::handleParsedHealth(const ParsedHealthPacket &parsed) {
 
         int resolvedDayOffset = parsed.dayOffset;
 
-        // Fast-skip watches that ignore dayOffset=1 and explicitly echo dayOffset=0 (today's total)
+        // During strategy discovery, never latch on an all-zero response or an explicit today echo
         if (m_historySyncActive
             && m_historyProbeDayOffset == 1
             && m_detectedHistoryStrategy == HistoryStepStrategy::None
-            && parsed.hasExplicitDayOffset
-            && parsed.dayOffset == 0
-            && m_lastTodaySteps > 0
-            && parsed.steps == m_lastTodaySteps
-            && parsed.distanceMeters == m_lastTodayDistance
             && isActivityCmd(parsed.sourceCommand)) {
-            emit packetLogged(QStringLiteral("system"),
-                              tr("History probe echoed today's total — trying next opcode"),
-                              FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
-                              QStringLiteral("0x%1").arg(parsed.sourceCommand, 2, 16, QLatin1Char('0')).toUpper(),
-                              0,
-                              QStringLiteral("sent"));
-            m_historyProbeTimer.stop();
-            onHistoryProbeTimeout();
-            return;
+            if (parsed.steps == 0 && parsed.distanceMeters == 0) {
+                emit packetLogged(QStringLiteral("system"),
+                                  tr("History probe returned zero steps — trying next opcode"),
+                                  FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
+                                  QStringLiteral("0x%1").arg(parsed.sourceCommand, 2, 16, QLatin1Char('0')).toUpper(),
+                                  0,
+                                  QStringLiteral("sent"));
+                m_historyProbeTimer.stop();
+                onHistoryProbeTimeout();
+                return;
+            }
+            if (parsed.hasExplicitDayOffset
+                && parsed.dayOffset == 0
+                && m_lastTodaySteps > 0
+                && parsed.steps == m_lastTodaySteps
+                && parsed.distanceMeters == m_lastTodayDistance) {
+                emit packetLogged(QStringLiteral("system"),
+                                  tr("History probe echoed today's total — trying next opcode"),
+                                  FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
+                                  QStringLiteral("0x%1").arg(parsed.sourceCommand, 2, 16, QLatin1Char('0')).toUpper(),
+                                  0,
+                                  QStringLiteral("sent"));
+                m_historyProbeTimer.stop();
+                onHistoryProbeTimeout();
+                return;
+            }
         }
 
         if (m_historySyncActive
@@ -1214,7 +1229,7 @@ void BleWatchManager::handleParsedHealth(const ParsedHealthPacket &parsed) {
             resolvedDayOffset = m_historyProbeDayOffset;
         }
 
-        if (resolvedDayOffset == 0) {
+        if (resolvedDayOffset == 0 && (parsed.steps > 0 || m_lastTodaySteps < 0)) {
             m_lastTodaySteps = parsed.steps;
             m_lastTodayDistance = parsed.distanceMeters;
             if (m_awaitingTodayActivity
@@ -1305,6 +1320,13 @@ void BleWatchManager::onCharacteristicRead(const QLowEnergyCharacteristic &chara
                           1,
                           QStringLiteral("ack"));
         handleParsedHealth(FeeaCodec::parseFee1Activity(value));
+    } else if (characteristic.uuid() == GattUuids::CharAuxRead) {
+        emit packetLogged(QStringLiteral("rx"),
+                          tr("Activity Aux (0xFEE4)"),
+                          FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
+                          FeeaCodec::toHexString(value),
+                          1,
+                          QStringLiteral("ack"));
     } else {
         QByteArray cleaned = value;
         cleaned.replace('\0', QByteArray());
@@ -1415,13 +1437,42 @@ void BleWatchManager::onCharacteristicChanged(const QLowEnergyCharacteristic &ch
             m_rxExpectedLength = 0;
         }
 
+        const QString frameHex = FeeaCodec::toHexString(completeFrame);
         emit packetLogged(QStringLiteral("rx"),
                           FeeaCodec::describeIncomingFrame(completeFrame),
                           protoLabel,
-                          FeeaCodec::toHexString(completeFrame),
+                          frameHex,
                           1,
                           QStringLiteral("ack"));
-        handleParsedHealth(FeeaCodec::parseFeeaHealthResponse(completeFrame));
+
+        const ParsedHealthPacket parsed = FeeaCodec::parseFeeaHealthResponse(completeFrame);
+        const uint8_t frameCmd = (completeFrame.size() >= 5) ? static_cast<uint8_t>(completeFrame.at(4)) : 0;
+
+        if (m_awaitingTodayActivity && frameCmd == FeeaCodec::CmdGetTodayActivity) {
+            m_lastToday0x81RawHex = frameHex;
+            m_awaitingTodayActivity = false;
+            m_historyStartTimer.start(140);
+        }
+
+        // Fast-skip probes during strategy discovery that return a non-step reply (e.g. 4B 00 00 00 00)
+        // or an exact byte-for-byte echo of today's 0x81 reply.
+        if (m_historySyncActive
+            && m_historyProbeDayOffset == 1
+            && m_detectedHistoryStrategy == HistoryStepStrategy::None
+            && frameCmd == m_pendingHistoryCommand
+            && (!parsed.hasSteps || (!m_lastToday0x81RawHex.isEmpty() && frameHex == m_lastToday0x81RawHex))) {
+            emit packetLogged(QStringLiteral("system"),
+                              tr("History probe returned non-step or echoed reply — trying next opcode"),
+                              protoLabel,
+                              QStringLiteral("0x%1").arg(frameCmd, 2, 16, QLatin1Char('0')).toUpper(),
+                              0,
+                              QStringLiteral("sent"));
+            m_historyProbeTimer.stop();
+            onHistoryProbeTimeout();
+            continue;
+        }
+
+        handleParsedHealth(parsed);
     }
 }
 
@@ -1628,12 +1679,17 @@ bool BleWatchManager::requestHealthSync() {
     m_historyDaysReceived = 0;
     m_historyProbeDayOffset = 0;
     m_pendingHistoryCommand = 0;
+    m_lastToday0x81RawHex.clear();
 
     bool sentAny = false;
     // 1. Read live steps/distance characteristic (0xFEE1) if exposed as readable
     if (m_activityChar.isValid() && (m_activityChar.properties() & QLowEnergyCharacteristic::Read)) {
         enqueueReadChar(m_feeaService, m_activityChar, tr("Read Steps & Distance (0xFEE1)"));
         sentAny = true;
+    }
+    // 1b. Passively read 0xFEE4 if exposed as readable (logs auxiliary telemetry/sleep/history bytes)
+    if (m_auxReadChar.isValid() && (m_auxReadChar.properties() & QLowEnergyCharacteristic::Read)) {
+        enqueueReadChar(m_feeaService, m_auxReadChar, tr("Read Activity Aux (0xFEE4)"));
     }
 
     // 2. Query today's steps & distance via 0x81 (empty-payload get request).

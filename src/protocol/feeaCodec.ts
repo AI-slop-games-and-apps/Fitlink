@@ -60,6 +60,7 @@ export const GATT_UUIDS = {
   CHAR_ACTIVITY: '0000fee1-0000-1000-8000-00805f9b34fb',
   CHAR_DATA_OUT: '0000fee2-0000-1000-8000-00805f9b34fb',
   CHAR_DATA_IN: '0000fee3-0000-1000-8000-00805f9b34fb',
+  CHAR_AUX_READ: '0000fee4-0000-1000-8000-00805f9b34fb',
   CHAR_DATA_OUT_ALT: '0000fee5-0000-1000-8000-00805f9b34fb',
   SERVICE_BATTERY: 0x180f,
   CHAR_BATTERY_LEVEL: 0x2a19,
@@ -676,7 +677,7 @@ export function parseFeeaHealthResponse(frame: Uint8Array): ParsedHealthPacket {
   const isPrimaryActivityCmd =
     cmd === FEEA_CMD.GET_TODAY_ACTIVITY || cmd === FEEA_CMD.GET_ACTIVITY_LEGACY;
   const isSequentialPastActivityCmd =
-    cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87 && payload.length >= 3;
+    cmd >= FEEA_CMD.GET_PAST_ACTIVITY_BASE && cmd <= 0x87 && payload.length >= 6;
 
   if ((isPrimaryActivityCmd && payload.length >= 3) || isSequentialPastActivityCmd) {
     const baseDayOffset = isSequentialPastActivityCmd ? cmd - FEEA_CMD.GET_TODAY_ACTIVITY : 0;
@@ -686,9 +687,47 @@ export function parseFeeaHealthResponse(frame: Uint8Array): ParsedHealthPacket {
     let dayOffset = baseDayOffset;
     let hasExplicitDayOffset = baseExplicit;
 
-    // Support variable-length [dayOffset(1), steps(3), dist(3), ...] payloads (7, 8, 9, 10, 12, 13, 16+ bytes)
-    // without misreading a big-endian 0x00 step MSB as dayOffset = 0.
-    if (payload.length >= 7 && payload[0] <= 7) {
+    // Support hourly (24x uint16 = 48B) or half-hourly (48x uint16 = 96B) step bucket arrays
+    // with optional 1-byte dayOffset header (49B or 97B).
+    const isBucketArray =
+      payload.length === 48 ||
+      payload.length === 49 ||
+      payload.length === 96 ||
+      payload.length === 97;
+    if (isBucketArray) {
+      const hasLeadDay = payload.length % 2 === 1;
+      const start = hasLeadDay ? 1 : 0;
+      const bucketCount = (payload.length - start) / 2;
+      let sumLE = 0;
+      let sumBE = 0;
+      let lePlausible = true;
+      let bePlausible = true;
+      for (let i = 0; i < bucketCount; i += 1) {
+        const b0 = payload[start + i * 2];
+        const b1 = payload[start + i * 2 + 1];
+        const vLE = b0 | (b1 << 8);
+        const vBE = (b0 << 8) | b1;
+        if (vLE > 25_000) lePlausible = false;
+        if (vBE > 25_000) bePlausible = false;
+        sumLE += vLE;
+        sumBE += vBE;
+      }
+      const chosenSteps =
+        lePlausible && sumLE <= 200_000 && (!bePlausible || sumLE <= sumBE)
+          ? sumLE
+          : bePlausible && sumBE <= 200_000
+          ? sumBE
+          : -1;
+      if (chosenSteps >= 0) {
+        if (hasLeadDay && payload[0] <= 7) {
+          dayOffset = payload[0];
+          hasExplicitDayOffset = true;
+        }
+        decoded = { steps: chosenSteps, distanceMeters: Math.round(chosenSteps * 0.75) };
+      }
+    } else if (payload.length >= 7 && payload[0] <= 7) {
+      // Support variable-length [dayOffset(1), steps(3), dist(3), ...] payloads (7, 8, 9, 10, 12, 13, 16+ bytes)
+      // without misreading a big-endian 0x00 step MSB as dayOffset = 0.
       const shifted = decodeStepsAndDistance(payload, 1);
       const unshifted = decodeStepsAndDistance(payload, 0);
       const hasValidRawDist = (off: number): boolean => {
@@ -725,8 +764,15 @@ export function parseFeeaHealthResponse(frame: Uint8Array): ParsedHealthPacket {
       } else if (unshifted) {
         decoded = unshifted;
       }
-    } else {
+    } else if (payload.length >= 6) {
       decoded = decodeStepsAndDistance(payload, 0);
+    } else {
+      // Short 3..5 byte payloads (e.g., 4-byte 0x81 status reply 00 00 00 00 on MOYOUNG-V2)
+      // must NOT be treated as 0-step activity records.
+      const candidate = decodeStepsAndDistance(payload, 0);
+      if (candidate && candidate.steps > 0) {
+        decoded = candidate;
+      }
     }
 
     if (decoded) {
