@@ -289,7 +289,11 @@ Popup {
 
                             background: Rectangle {
                                 radius: 18
-                                color: segTabBtn.isSelected ? themeManager.accentTonalColor : "transparent"
+                                color: segTabBtn.isSelected
+                                       ? themeManager.accentTonalColor
+                                       : (segTabBtn.hovered ? themeManager.surfaceMutedColor : "transparent")
+                                border.width: segTabBtn.isSelected ? 1 : 0
+                                border.color: themeManager.accentBorderColor
                             }
 
                             contentItem: Label {

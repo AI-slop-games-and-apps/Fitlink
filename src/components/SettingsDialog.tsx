@@ -122,7 +122,7 @@ export function SettingsDialog({
           <div
             role="tablist"
             aria-label="Settings sections"
-            className="grid grid-cols-2 rounded-full border border-border-strong bg-surface-subtle p-1"
+            className="grid grid-cols-2 gap-1 rounded-full border border-border-strong bg-surface-subtle p-1"
           >
             {(
               [
@@ -141,10 +141,10 @@ export function SettingsDialog({
                     setActiveTab(tab.id);
                     setAboutDetail(null);
                   }}
-                  className={`h-9 rounded-full text-sm font-semibold transition-colors ${
+                  className={`h-9 rounded-full border text-sm font-semibold transition-colors ${
                     selected
-                      ? 'bg-accent-tonal text-accent'
-                      : 'text-ink-muted hover:text-ink'
+                      ? 'border-accent-border bg-accent-tonal text-accent'
+                      : 'border-transparent text-ink-muted hover:bg-surface-muted hover:text-ink'
                   }`}
                 >
                   {tab.label}
