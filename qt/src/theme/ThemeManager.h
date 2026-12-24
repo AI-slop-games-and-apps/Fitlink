@@ -3,22 +3,21 @@
 #include <QColor>
 #include <QObject>
 #include <QString>
-#include <QStringList>
 
 namespace fitlink {
 
-// Owns everything related to appearance:
-//  * palette / dark mode / accent colors exposed to QML as the `themeManager` context property
-//  * detection of the desktop environment (Cutie, KDE, GNOME/GTK, ...)
-//  * selection of the Qt Quick Controls style (must happen before QML is loaded)
+// Lean cross-platform appearance manager exposed to QML as `themeManager`:
+//  * Independent `themeMode` ("system" | "light" | "dark") and
+//    `accentId` ("system" | "cobalt" | "teal" | "sage" | "indigo")
+//  * Precomputed opaque semantic color tokens updated only when mode/accent/OS theme changes
+//  * Edge-to-edge Android safe-area window insets (0 on desktop)
 class ThemeManager : public QObject {
     Q_OBJECT
 
-    // Palette & colors
-    Q_PROPERTY(bool useSystemPalette READ useSystemPalette WRITE setUseSystemPalette NOTIFY themeChanged)
-    Q_PROPERTY(bool darkMode READ darkMode WRITE setDarkMode NOTIFY themeChanged)
+    Q_PROPERTY(QString themeMode READ themeMode WRITE setThemeMode NOTIFY themeChanged)
+    Q_PROPERTY(QString accentId READ accentId WRITE setAccentId NOTIFY themeChanged)
     Q_PROPERTY(bool effectiveDarkMode READ effectiveDarkMode NOTIFY themeChanged)
-    Q_PROPERTY(QString colorPaletteId READ colorPaletteId WRITE setColorPaletteId NOTIFY themeChanged)
+
     Q_PROPERTY(QColor accentColor READ accentColor NOTIFY themeChanged)
     Q_PROPERTY(QColor accentPressedColor READ accentPressedColor NOTIFY themeChanged)
     Q_PROPERTY(QColor accentTonalColor READ accentTonalColor NOTIFY themeChanged)
@@ -33,101 +32,91 @@ class ThemeManager : public QObject {
     Q_PROPERTY(QColor textSecondaryColor READ textSecondaryColor NOTIFY themeChanged)
     Q_PROPERTY(QColor textMutedColor READ textMutedColor NOTIFY themeChanged)
 
-    // Style selection (takes effect on next start)
-    Q_PROPERTY(QString desktopEnvironment READ desktopEnvironment CONSTANT)
-    Q_PROPERTY(QString activeStyle READ activeStyle CONSTANT)
-    Q_PROPERTY(QString styleOverride READ styleOverride WRITE setStyleOverride NOTIFY styleSettingsChanged)
-    Q_PROPERTY(QStringList availableStyles READ availableStyles CONSTANT)
-    Q_PROPERTY(bool restartRequired READ restartRequired NOTIFY styleSettingsChanged)
-
-    // Android 9–17 edge-to-edge safe area insets (DIPs; always 0 on Linux/Windows/macOS)
     Q_PROPERTY(int safeTopInset READ safeTopInset NOTIFY safeAreaChanged)
     Q_PROPERTY(int safeBottomInset READ safeBottomInset NOTIFY safeAreaChanged)
     Q_PROPERTY(int safeLeftInset READ safeLeftInset NOTIFY safeAreaChanged)
     Q_PROPERTY(int safeRightInset READ safeRightInset NOTIFY safeAreaChanged)
-    Q_PROPERTY(int androidApiLevel READ androidApiLevel CONSTANT)
-    Q_PROPERTY(bool legacyBleLocationRequired READ legacyBleLocationRequired NOTIFY platformStateChanged)
 
 public:
+    struct PaletteTokens {
+        bool dark = false;
+        QColor accent;
+        QColor accentPressed;
+        QColor accentTonal;
+        QColor accentBorder;
+        QColor canvas;
+        QColor surface;
+        QColor surfaceSubtle;
+        QColor surfaceMuted;
+        QColor border;
+        QColor borderStrong;
+        QColor textPrimary;
+        QColor textSecondary;
+        QColor textMuted;
+
+        bool operator==(const PaletteTokens &other) const;
+        bool operator!=(const PaletteTokens &other) const { return !(*this == other); }
+    };
+
     explicit ThemeManager(QObject *parent = nullptr);
 
-    // Resolves the style from settings + environment and applies it through QQuickStyle.
-    // Call after QGuiApplication exists and before any QML is loaded.
+    // Applies Qt Quick Controls Material style (or honors QT_QUICK_CONTROLS_STYLE on desktop).
+    // Call after QGuiApplication exists and before QQmlApplicationEngine loads QML.
     void applyStyle();
 
-    // "cutie", "kde", "gtk" (GNOME and other GTK desktops), "android", "windows", "macos" or "other"
-    static QString detectDesktopEnvironment();
+    QString themeMode() const { return m_themeMode; }
+    void setThemeMode(const QString &mode);
 
-    bool useSystemPalette() const { return m_useSystemPalette; }
-    void setUseSystemPalette(bool enabled);
-    bool darkMode() const { return m_darkMode; }
-    void setDarkMode(bool enabled);
-    bool effectiveDarkMode() const;
-    QString colorPaletteId() const { return m_colorPaletteId; }
-    void setColorPaletteId(const QString &paletteId);
+    QString accentId() const { return m_accentId; }
+    void setAccentId(const QString &id);
+
+    bool effectiveDarkMode() const { return m_tokens.dark; }
     Q_INVOKABLE void toggleDarkMode();
 
-    QColor accentColor() const;
-    QColor accentPressedColor() const;
-    QColor accentTonalColor() const;
-    QColor accentBorderColor() const;
-    QColor canvasColor() const;
-    QColor surfaceColor() const;
-    QColor surfaceSubtleColor() const;
-    QColor surfaceMutedColor() const;
-    QColor borderColor() const;
-    QColor borderStrongColor() const;
-    QColor textPrimaryColor() const;
-    QColor textSecondaryColor() const;
-    QColor textMutedColor() const;
-
-    QString desktopEnvironment() const { return m_desktop; }
-    QString activeStyle() const { return m_activeStyle; }
-    QString styleOverride() const { return m_styleOverride; }
-    void setStyleOverride(const QString &style);
-    QStringList availableStyles() const;
-    bool restartRequired() const;
+    QColor accentColor() const { return m_tokens.accent; }
+    QColor accentPressedColor() const { return m_tokens.accentPressed; }
+    QColor accentTonalColor() const { return m_tokens.accentTonal; }
+    QColor accentBorderColor() const { return m_tokens.accentBorder; }
+    QColor canvasColor() const { return m_tokens.canvas; }
+    QColor surfaceColor() const { return m_tokens.surface; }
+    QColor surfaceSubtleColor() const { return m_tokens.surfaceSubtle; }
+    QColor surfaceMutedColor() const { return m_tokens.surfaceMuted; }
+    QColor borderColor() const { return m_tokens.border; }
+    QColor borderStrongColor() const { return m_tokens.borderStrong; }
+    QColor textPrimaryColor() const { return m_tokens.textPrimary; }
+    QColor textSecondaryColor() const { return m_tokens.textSecondary; }
+    QColor textMutedColor() const { return m_tokens.textMuted; }
 
     int safeTopInset() const { return m_safeTopInset; }
     int safeBottomInset() const { return m_safeBottomInset; }
     int safeLeftInset() const { return m_safeLeftInset; }
     int safeRightInset() const { return m_safeRightInset; }
-    int androidApiLevel() const { return m_androidApiLevel; }
-    bool legacyBleLocationRequired() const { return m_legacyBleLocationRequired; }
 
     Q_INVOKABLE void refreshSafeAreaInsets();
-    Q_INVOKABLE void refreshPlatformState();
-    Q_INVOKABLE void openLocationSettings();
 
 signals:
     void themeChanged();
-    void styleSettingsChanged();
     void safeAreaChanged();
-    void platformStateChanged();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    QString resolveStyle() const;
+    bool resolveDarkMode() const;
+    QColor resolveAccentColor(bool dark) const;
+    void rebuildPalette(bool emitIfChanged);
     void syncAndroidSystemBars() const;
     void load();
     void save() const;
 
-    QString m_desktop;
-    QString m_activeStyle;
-    QString m_styleOverride = QStringLiteral("auto");
-
-    bool m_useSystemPalette = false;
-    bool m_darkMode = false;
-    QString m_colorPaletteId = QStringLiteral("cobalt");
+    QString m_themeMode = QStringLiteral("system"); // "system" | "light" | "dark"
+    QString m_accentId = QStringLiteral("system");  // "system" | "cobalt" | "teal" | "sage" | "indigo"
+    PaletteTokens m_tokens;
 
     int m_safeTopInset = 0;
     int m_safeBottomInset = 0;
     int m_safeLeftInset = 0;
     int m_safeRightInset = 0;
-    int m_androidApiLevel = 0;
-    bool m_legacyBleLocationRequired = false;
 };
 
 } // namespace fitlink

@@ -4,7 +4,9 @@
 #include "notifications/PlatformNotificationBridge.h"
 #include "protocol/FeeaCodec.h"
 
+#include <QAbstractListModel>
 #include <QColor>
+#include <QDate>
 #include <QDateTime>
 #include <QObject>
 #include <QTimer>
@@ -13,6 +15,51 @@
 
 namespace fitlink {
 
+class PacketLogModel : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    Q_PROPERTY(int length READ rowCount NOTIFY countChanged)
+
+public:
+    enum Roles {
+        TimestampRole = Qt::UserRole + 1,
+        DirectionRole,
+        ActionLabelRole,
+        ProtocolLabelRole,
+        HexPreviewRole,
+        ChunkCountRole,
+        StatusRole
+    };
+
+    struct Entry {
+        QString timestamp;
+        QString direction;
+        QString actionLabel;
+        QString protocolLabel;
+        QString hexPreview;
+        int chunkCount = 0;
+        QString status;
+    };
+
+    explicit PacketLogModel(QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void prependEntry(Entry entry, int maxEntries = 100);
+    void clear();
+    QVariantList recentEntries(int limit) const;
+    Q_INVOKABLE QVariantMap get(int row) const;
+    Q_INVOKABLE QString toTsv() const;
+
+signals:
+    void countChanged();
+
+private:
+    QList<Entry> m_entries;
+};
+
 class AppController : public QObject {
     Q_OBJECT
 
@@ -20,10 +67,11 @@ class AppController : public QObject {
     Q_PROPERTY(QString connectionStateText READ connectionStateText NOTIFY connectionStateChanged)
     Q_PROPERTY(bool bluetoothAvailable READ bluetoothAvailable NOTIFY bluetoothAvailabilityChanged)
     Q_PROPERTY(QString bluetoothStatusMessage READ bluetoothStatusMessage NOTIFY bluetoothAvailabilityChanged)
+    Q_PROPERTY(bool legacyBleLocationRequired READ legacyBleLocationRequired NOTIFY bluetoothAvailabilityChanged)
     Q_PROPERTY(bool isConnected READ isConnected NOTIFY connectionStateChanged)
     Q_PROPERTY(bool isScanning READ isScanning NOTIFY connectionStateChanged)
     Q_PROPERTY(bool showAllBleDevices READ showAllBleDevices WRITE setShowAllBleDevices NOTIFY scanOptionsChanged)
-    Q_PROPERTY(QVariantList discoveredDevices READ discoveredDevices NOTIFY discoveredDevicesChanged)
+    Q_PROPERTY(QObject *discoveredDevices READ discoveredDevices CONSTANT)
 
     Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
     Q_PROPERTY(QString deviceAddress READ deviceAddress NOTIFY deviceChanged)
@@ -46,6 +94,7 @@ class AppController : public QObject {
     Q_PROPERTY(bool osMirroringEnabled READ osMirroringEnabled WRITE setOsMirroringEnabled NOTIFY mirroringChanged)
     Q_PROPERTY(int notificationFormat READ notificationFormat WRITE setNotificationFormat NOTIFY notificationFormatChanged)
     Q_PROPERTY(QStringList notificationFormatLabels READ notificationFormatLabels CONSTANT)
+    Q_PROPERTY(int maxNotificationBytes READ maxNotificationBytes NOTIFY maxNotificationBytesChanged)
     Q_PROPERTY(bool isTestingFormats READ isTestingFormats NOTIFY formatTestChanged)
     Q_PROPERTY(QString formatTestStatus READ formatTestStatus NOTIFY formatTestChanged)
     Q_PROPERTY(bool preferWriteNoResponse READ preferWriteNoResponse WRITE setPreferWriteNoResponse NOTIFY protocolChanged)
@@ -54,44 +103,48 @@ class AppController : public QObject {
 
     Q_PROPERTY(QVariantList templates READ templates NOTIFY templatesChanged)
     Q_PROPERTY(QVariantList scheduledAlerts READ scheduledAlerts NOTIFY scheduledAlertsChanged)
-    Q_PROPERTY(QVariantList packetLog READ packetLog NOTIFY packetLogChanged)
+    Q_PROPERTY(QObject *packetLog READ packetLogModel CONSTANT)
+    Q_PROPERTY(int packetLogCount READ packetLogCount NOTIFY packetLogChanged)
+    Q_PROPERTY(QVariantList recentPacketLog READ recentPacketLog NOTIFY packetLogChanged)
 
     Q_PROPERTY(QString distanceUnit READ distanceUnit WRITE setDistanceUnit NOTIFY activityChanged)
     Q_PROPERTY(int dailyDistanceGoalMeters READ dailyDistanceGoalMeters WRITE setDailyDistanceGoalMeters NOTIFY activityChanged)
     Q_PROPERTY(int todaySteps READ todaySteps NOTIFY activityChanged)
     Q_PROPERTY(int todayDistanceMeters READ todayDistanceMeters NOTIFY activityChanged)
     Q_PROPERTY(QVariantList weeklyActivity READ weeklyActivity NOTIFY activityChanged)
-    Q_PROPERTY(int latestHeartRate READ latestHeartRate NOTIFY activityChanged)
-    Q_PROPERTY(QString heartRateUpdatedAt READ heartRateUpdatedAt NOTIFY activityChanged)
-    Q_PROPERTY(QVariantList heartRateSamples READ heartRateSamples NOTIFY activityChanged)
-    Q_PROPERTY(int latestSpo2 READ latestSpo2 NOTIFY activityChanged)
-    Q_PROPERTY(QString spo2UpdatedAt READ spo2UpdatedAt NOTIFY activityChanged)
-    Q_PROPERTY(QVariantList spo2Samples READ spo2Samples NOTIFY activityChanged)
-    Q_PROPERTY(int latestSystolic READ latestSystolic NOTIFY activityChanged)
-    Q_PROPERTY(int latestDiastolic READ latestDiastolic NOTIFY activityChanged)
-    Q_PROPERTY(QString bloodPressureUpdatedAt READ bloodPressureUpdatedAt NOTIFY activityChanged)
-    Q_PROPERTY(QVariantList bloodPressureSamples READ bloodPressureSamples NOTIFY activityChanged)
-    Q_PROPERTY(QString lastActivitySyncText READ lastActivitySyncText NOTIFY activityChanged)
+    Q_PROPERTY(int latestHeartRate READ latestHeartRate NOTIFY vitalsChanged)
+    Q_PROPERTY(QString heartRateUpdatedAt READ heartRateUpdatedAt NOTIFY vitalsChanged)
+    Q_PROPERTY(QVariantList heartRateSamples READ heartRateSamples NOTIFY vitalsChanged)
+    Q_PROPERTY(int latestSpo2 READ latestSpo2 NOTIFY vitalsChanged)
+    Q_PROPERTY(QString spo2UpdatedAt READ spo2UpdatedAt NOTIFY vitalsChanged)
+    Q_PROPERTY(QVariantList spo2Samples READ spo2Samples NOTIFY vitalsChanged)
+    Q_PROPERTY(int latestSystolic READ latestSystolic NOTIFY vitalsChanged)
+    Q_PROPERTY(int latestDiastolic READ latestDiastolic NOTIFY vitalsChanged)
+    Q_PROPERTY(QString bloodPressureUpdatedAt READ bloodPressureUpdatedAt NOTIFY vitalsChanged)
+    Q_PROPERTY(QVariantList bloodPressureSamples READ bloodPressureSamples NOTIFY vitalsChanged)
+    Q_PROPERTY(QString lastActivitySyncText READ lastActivitySyncText NOTIFY vitalsChanged)
     Q_PROPERTY(bool isSyncingActivity READ isSyncingActivity NOTIFY activityChanged)
-    Q_PROPERTY(bool isMeasuringHeartRate READ isMeasuringHeartRate NOTIFY activityChanged)
-    Q_PROPERTY(bool isContinuousHeartRate READ isContinuousHeartRate NOTIFY activityChanged)
-    Q_PROPERTY(int continuousHeartRateStep READ continuousHeartRateStep NOTIFY activityChanged)
-    Q_PROPERTY(int continuousHeartRateTotal READ continuousHeartRateTotal NOTIFY activityChanged)
-    Q_PROPERTY(bool isMeasuringSpo2 READ isMeasuringSpo2 NOTIFY activityChanged)
-    Q_PROPERTY(bool isMeasuringBloodPressure READ isMeasuringBloodPressure NOTIFY activityChanged)
+    Q_PROPERTY(bool isMeasuringHeartRate READ isMeasuringHeartRate NOTIFY vitalsChanged)
+    Q_PROPERTY(bool isContinuousHeartRate READ isContinuousHeartRate NOTIFY vitalsChanged)
+    Q_PROPERTY(int continuousHeartRateStep READ continuousHeartRateStep NOTIFY vitalsChanged)
+    Q_PROPERTY(int continuousHeartRateTotal READ continuousHeartRateTotal NOTIFY vitalsChanged)
+    Q_PROPERTY(bool isMeasuringSpo2 READ isMeasuringSpo2 NOTIFY vitalsChanged)
+    Q_PROPERTY(bool isMeasuringBloodPressure READ isMeasuringBloodPressure NOTIFY vitalsChanged)
 
 public:
     explicit AppController(QObject *parent = nullptr);
+    ~AppController() override;
 
     int connectionState() const;
     QString connectionStateText() const;
     bool bluetoothAvailable() const;
     QString bluetoothStatusMessage() const;
+    bool legacyBleLocationRequired() const { return m_legacyBleLocationRequired; }
     bool isConnected() const;
     bool isScanning() const;
     bool showAllBleDevices() const;
     void setShowAllBleDevices(bool showAll);
-    QVariantList discoveredDevices() const;
+    QObject *discoveredDevices() const;
 
     QString deviceName() const;
     QString deviceAddress() const;
@@ -121,6 +174,7 @@ public:
     int notificationFormat() const;
     void setNotificationFormat(int format);
     QStringList notificationFormatLabels() const;
+    int maxNotificationBytes() const;
     bool isTestingFormats() const { return m_isTestingFormats; }
     QString formatTestStatus() const { return m_formatTestStatus; }
     bool preferWriteNoResponse() const;
@@ -130,7 +184,9 @@ public:
 
     QVariantList templates() const { return m_templates; }
     QVariantList scheduledAlerts() const { return m_scheduledAlerts; }
-    QVariantList packetLog() const { return m_packetLog; }
+    QObject *packetLogModel() { return &m_packetLogModel; }
+    int packetLogCount() const { return m_packetLogModel.rowCount(); }
+    QVariantList recentPacketLog() const { return m_packetLogModel.recentEntries(5); }
 
     QString distanceUnit() const { return m_distanceUnit; }
     void setDistanceUnit(const QString &unit);
@@ -160,6 +216,8 @@ public:
 
     // BLE & Device actions
     Q_INVOKABLE void recheckBluetoothAvailability();
+    Q_INVOKABLE void refreshBleLocationState();
+    Q_INVOKABLE void openLocationSettings();
     Q_INVOKABLE void startScan();
     Q_INVOKABLE void stopScan();
     Q_INVOKABLE void connectToDevice(const QString &addressOrId);
@@ -226,12 +284,14 @@ signals:
     void timeSettingsChanged();
     void mirroringChanged();
     void notificationFormatChanged();
+    void maxNotificationBytesChanged();
     void formatTestChanged();
     void appFiltersChanged();
     void templatesChanged();
     void scheduledAlertsChanged();
     void packetLogChanged();
     void activityChanged();
+    void vitalsChanged();
     void toastMessage(const QString &message, bool isError);
 
 private slots:
@@ -256,7 +316,13 @@ private slots:
 
 private:
     void loadPersistedState();
-    void savePersistedState() const;
+    void saveSettingsState() const;
+    void scheduleSaveSettings();
+    void scheduleSaveJsonState();
+    void flushPersistedState();
+    void writeJsonStateNow() const;
+    void rearmSchedulerTimer();
+    void invalidateWeeklyActivityCache() const { m_weeklyCacheValid = false; }
     void seedDefaultFiltersAndTemplates();
     void ensureCurrentWeekBuckets();
     bool startSingleHeartRateReading(bool silentToast);
@@ -271,12 +337,17 @@ private:
     BleWatchManager *m_ble = nullptr;
     PlatformNotificationBridge *m_osBridge = nullptr;
     QTimer m_schedulerTimer;
+    QTimer m_saveStateTimer;
+    QTimer m_autoSyncTimer;
     QTimer m_hrMeasureTimer;
     QTimer m_hrLoopDelayTimer;
     QTimer m_spo2MeasureTimer;
     QTimer m_bpMeasureTimer;
     QTimer m_formatTestTimer;
     QTimer m_activitySyncTimeoutTimer;
+    bool m_settingsDirty = false;
+    bool m_jsonDirty = false;
+    bool m_legacyBleLocationRequired = false;
 
     bool m_isTestingFormats = false;
     int m_formatTestIndex = 0;
@@ -292,6 +363,9 @@ private:
     QString m_distanceUnit = QStringLiteral("km");
     int m_dailyDistanceGoalMeters = 5000;
     QVariantMap m_dailyActivityByDate; // dateKey -> { steps, distanceMeters }
+    mutable QVariantList m_cachedWeeklyActivity;
+    mutable QDate m_cachedWeeklyDate;
+    mutable bool m_weeklyCacheValid = false;
     int m_latestHeartRate = -1;
     QDateTime m_heartRateUpdatedAt;
     QVariantList m_heartRateSamples;
@@ -314,7 +388,7 @@ private:
     QVariantList m_appFilters;
     QVariantList m_templates;
     QVariantList m_scheduledAlerts;
-    QVariantList m_packetLog;
+    PacketLogModel m_packetLogModel;
 };
 
 } // namespace fitlink

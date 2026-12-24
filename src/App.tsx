@@ -15,9 +15,10 @@ import { DeviceProtocolView } from './components/DeviceProtocolView';
 import { NotificationsView } from './components/NotificationsView';
 import { OverviewView } from './components/OverviewView';
 import {
-  ACCENT_PALETTES,
+  BUILTIN_ACCENTS,
   SettingsDialog,
-  type AccentPaletteId,
+  type AccentId,
+  type ThemeMode,
 } from './components/SettingsDialog';
 import { TimeSyncView } from './components/TimeSyncView';
 import {
@@ -115,9 +116,31 @@ interface PersistedConfig {
   templates: NotificationTemplate[];
   scheduledAlerts: ScheduledAlert[];
   activityState: ActivityState;
-  useSystemPalette: boolean;
-  darkTheme: boolean;
-  accentPalette: AccentPaletteId;
+  themeMode: ThemeMode;
+  accentId: AccentId;
+  // Legacy keys accepted on load for seamless migration
+  useSystemPalette?: boolean;
+  darkTheme?: boolean;
+  accentPalette?: string;
+}
+
+function normalizeThemeMode(raw: unknown, legacySystem?: boolean, legacyDark?: boolean): ThemeMode {
+  if (raw === 'system' || raw === 'light' || raw === 'dark') return raw;
+  if (typeof legacySystem === 'boolean') {
+    return legacySystem ? 'system' : legacyDark ? 'dark' : 'light';
+  }
+  return 'system';
+}
+
+function normalizeAccentId(raw: unknown, legacySystem?: boolean, legacyPalette?: unknown): AccentId {
+  if (raw === 'system' || BUILTIN_ACCENTS.some((p) => p.id === raw)) {
+    return raw as AccentId;
+  }
+  if (legacySystem) return 'system';
+  if (BUILTIN_ACCENTS.some((p) => p.id === legacyPalette)) {
+    return legacyPalette as AccentId;
+  }
+  return 'cobalt';
 }
 
 function loadPersisted(): PersistedConfig {
@@ -182,11 +205,8 @@ function loadPersisted(): PersistedConfig {
               lastActivitySyncedAt: rawAct.lastActivitySyncedAt ?? null,
             }
           : DEFAULT_ACTIVITY_STATE,
-        useSystemPalette: parsed.useSystemPalette ?? false,
-        darkTheme: parsed.darkTheme ?? false,
-        accentPalette: ACCENT_PALETTES.some((p) => p.id === parsed.accentPalette)
-          ? (parsed.accentPalette as AccentPaletteId)
-          : 'cobalt',
+        themeMode: normalizeThemeMode(parsed.themeMode, parsed.useSystemPalette, parsed.darkTheme),
+        accentId: normalizeAccentId(parsed.accentId, parsed.useSystemPalette, parsed.accentPalette),
       };
     }
   } catch {
@@ -205,9 +225,8 @@ function loadPersisted(): PersistedConfig {
     templates: DEFAULT_TEMPLATES,
     scheduledAlerts: [],
     activityState: DEFAULT_ACTIVITY_STATE,
-    useSystemPalette: false,
-    darkTheme: false,
-    accentPalette: 'cobalt',
+    themeMode: 'system',
+    accentId: 'cobalt',
   };
 }
 
@@ -418,9 +437,8 @@ export default function App() {
   const [isConnecting, setIsConnecting] = useState(false);
   const [showAllBleDevices, setShowAllBleDevices] = useState(true);
 
-  const [useSystemPalette, setUseSystemPalette] = useState<boolean>(initial.useSystemPalette);
-  const [darkTheme, setDarkTheme] = useState<boolean>(initial.darkTheme);
-  const [accentPalette, setAccentPalette] = useState<AccentPaletteId>(initial.accentPalette);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(initial.themeMode);
+  const [accentId, setAccentId] = useState<AccentId>(initial.accentId);
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -435,57 +453,36 @@ export default function App() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  const effectiveDarkTheme = useSystemPalette ? systemPrefersDark : darkTheme;
+  const effectiveDarkTheme = themeMode === 'system' ? systemPrefersDark : themeMode === 'dark';
+  const cachedSysAccentRef = useRef<string | null>(null);
 
   useEffect(() => {
     const rootEl = document.documentElement;
     rootEl.setAttribute('data-theme', effectiveDarkTheme ? 'dark' : 'light');
+    rootEl.setAttribute('data-accent', accentId);
 
-    const chosen =
-      ACCENT_PALETTES.find((p) => p.id === accentPalette) ?? ACCENT_PALETTES[0];
-
-    if (useSystemPalette) {
-      // Probe browser CSS AccentColor if available; gracefully fall back to default cobalt
-      let sysAccent = ACCENT_PALETTES[0].accent;
-      try {
-        const probe = document.createElement('div');
-        probe.style.color = 'AccentColor';
-        document.body.appendChild(probe);
-        const computed = getComputedStyle(probe).color;
-        document.body.removeChild(probe);
-        if (computed && computed.startsWith('rgb') && computed !== 'rgb(0, 0, 0)') {
-          sysAccent = computed;
+    if (accentId === 'system') {
+      if (cachedSysAccentRef.current === null) {
+        let probed = BUILTIN_ACCENTS[0].swatch;
+        try {
+          const probe = document.createElement('div');
+          probe.style.color = 'AccentColor';
+          document.body.appendChild(probe);
+          const computed = getComputedStyle(probe).color;
+          document.body.removeChild(probe);
+          if (computed && computed.startsWith('rgb') && computed !== 'rgb(0, 0, 0)') {
+            probed = computed;
+          }
+        } catch {
+          // Fallback to cobalt
         }
-      } catch {
-        // Fallback to cobalt
+        cachedSysAccentRef.current = probed;
       }
-      rootEl.style.setProperty('--fl-accent', sysAccent);
-      rootEl.style.setProperty('--fl-accent-hover', sysAccent);
-      rootEl.style.setProperty(
-        '--fl-accent-tonal',
-        effectiveDarkTheme
-          ? `color-mix(in srgb, ${sysAccent} 22%, transparent)`
-          : `color-mix(in srgb, ${sysAccent} 12%, white)`
-      );
-      rootEl.style.setProperty(
-        '--fl-accent-border',
-        effectiveDarkTheme
-          ? `color-mix(in srgb, ${sysAccent} 45%, transparent)`
-          : `color-mix(in srgb, ${sysAccent} 35%, white)`
-      );
+      rootEl.style.setProperty('--fl-accent', cachedSysAccentRef.current);
     } else {
-      rootEl.style.setProperty('--fl-accent', chosen.accent);
-      rootEl.style.setProperty('--fl-accent-hover', chosen.hover);
-      rootEl.style.setProperty(
-        '--fl-accent-tonal',
-        effectiveDarkTheme ? chosen.tonalDark : chosen.tonalLight
-      );
-      rootEl.style.setProperty(
-        '--fl-accent-border',
-        effectiveDarkTheme ? chosen.borderDark : chosen.borderLight
-      );
+      rootEl.style.removeProperty('--fl-accent');
     }
-  }, [accentPalette, effectiveDarkTheme, useSystemPalette]);
+  }, [accentId, effectiveDarkTheme]);
 
   const [watch, setWatch] = useState<WatchRuntimeState>({
     isConnected: false,
@@ -509,6 +506,9 @@ export default function App() {
 
   const [use24Hour, setUse24Hour] = useState(initial.use24Hour);
   const [autoSyncOnConnect, setAutoSyncOnConnect] = useState(initial.autoSyncOnConnect);
+  const autoSyncOnConnectRef = useRef(autoSyncOnConnect);
+  autoSyncOnConnectRef.current = autoSyncOnConnect;
+  const watchConnectedRef = useRef(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
 
   const [osPlatformMode, setOsPlatformMode] = useState<'linux' | 'android'>('linux');
@@ -565,9 +565,38 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  // Persist user preferences, templates, app filters, scheduled alerts, and activity state locally
+  // Persist user preferences, templates, app filters, scheduled alerts, and activity state locally (debounced)
+  const pendingPersistRef = useRef<PersistedConfig | null>(null);
+  const persistTimerRef = useRef<number | null>(null);
+
+  const flushPersistedState = useCallback(() => {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    if (!pendingPersistRef.current) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(pendingPersistRef.current));
+    } catch {
+      // Ignore storage quota errors
+    }
+    pendingPersistRef.current = null;
+  }, []);
+
   useEffect(() => {
-    const payload: PersistedConfig = {
+    window.addEventListener('pagehide', flushPersistedState);
+    return () => {
+      window.removeEventListener('pagehide', flushPersistedState);
+      flushPersistedState();
+    };
+  }, [flushPersistedState]);
+
+  useEffect(() => {
+    watchConnectedRef.current = watch.isConnected;
+  }, [watch.isConnected]);
+
+  useEffect(() => {
+    pendingPersistRef.current = {
       use24Hour,
       autoSyncOnConnect,
       protocolPreference: watch.protocolPreference,
@@ -580,16 +609,15 @@ export default function App() {
       templates,
       scheduledAlerts,
       activityState,
-      useSystemPalette,
-      darkTheme,
-      accentPalette,
+      themeMode,
+      accentId,
     };
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
     }
+    persistTimerRef.current = window.setTimeout(flushPersistedState, 350);
   }, [
+    flushPersistedState,
     use24Hour,
     autoSyncOnConnect,
     watch.protocolPreference,
@@ -602,9 +630,8 @@ export default function App() {
     templates,
     scheduledAlerts,
     activityState,
-    useSystemPalette,
-    darkTheme,
-    accentPalette,
+    themeMode,
+    accentId,
   ]);
 
   const appendLog = useCallback(
@@ -652,6 +679,7 @@ export default function App() {
       setIsMeasuringSpo2(false);
       setIsMeasuringBloodPressure(false);
       setHasAlertNotificationService(false);
+      watchConnectedRef.current = false;
       setWatch((prev) => ({
         ...prev,
         isConnected: false,
@@ -822,6 +850,11 @@ export default function App() {
         };
       });
     };
+    session.onProtocolDetected = (ver) => {
+      setWatch((prev) =>
+        prev.detectedProtocol === 'unknown' ? { ...prev, detectedProtocol: ver } : prev
+      );
+    };
   }, [appendLog, showToast]);
 
   const transmitPacket = useCallback(
@@ -905,6 +938,9 @@ export default function App() {
     [showToast, transmitPacket, use24Hour, watch.detectedProtocol, watch.protocolPreference]
   );
 
+  const handleSyncTimeRef = useRef(handleSyncTime);
+  handleSyncTimeRef.current = handleSyncTime;
+
   const handleRefreshActivity = useCallback(
     async (protoOverride?: 'v1' | 'v2', silent = false) => {
       if (!watch.isConnected) {
@@ -925,37 +961,28 @@ export default function App() {
           resolveProtocolVersion(watch.detectedProtocol, watch.protocolPreference);
         // 1. Read 0xFEE1 directly if the watch exposes a readable activity characteristic
         const readOk = await session.readActivity();
-        if (readOk && !session.isVirtual) {
-          // Allow GATT read/notify state to settle before writing on 0xFEE2
-          await new Promise((resolve) => setTimeout(resolve, 90));
-        }
         // 2. Arm today-reply waiter before sending 0x81 so fast replies are never missed
         const waitToday = session.waitForTodayActivity(1200);
-        const cmdOk = session.isConnected
-          ? await transmitPacket(
-              'Get Steps & Distance (0x81)',
-              encodeGetTodayActivity(resolved),
-              resolved
-            )
-          : false;
+        const cmdOk = await transmitPacket(
+          'Get Steps & Distance (0x81)',
+          encodeGetTodayActivity(resolved),
+          resolved
+        );
         if (!cmdOk) {
           session.clearTodayActivityWait(false);
         }
 
         // 3. Automatically probe & sync previous days (yesterday through 6 days ago)
         let pastDaysSynced = 0;
-        if (cmdOk && session.isConnected) {
+        if (cmdOk) {
           await waitToday;
-          await new Promise((resolve) => setTimeout(resolve, 180));
+          await new Promise((resolve) => setTimeout(resolve, 140));
           let latchedStrategy: HistoryStepStrategy | null = session.historyStepStrategy;
 
           const queryPastDay = async (
             dayOffset: number,
             strategy: HistoryStepStrategy
           ): Promise<boolean> => {
-            if (!session.isConnected) {
-              return false;
-            }
             const packet = encodeGetHistoryActivity(resolved, dayOffset, strategy);
             const expectedCmd = packet[4] ?? 0;
             const waitReply = session.armHistoryProbe(dayOffset, expectedCmd, 1800);
@@ -972,12 +999,7 @@ export default function App() {
           };
 
           if (!latchedStrategy) {
-            for (let i = 0; i < HISTORY_STEP_STRATEGIES.length; i += 1) {
-              if (!session.isConnected) break;
-              if (i > 0) {
-                await new Promise((resolve) => setTimeout(resolve, 180));
-              }
-              const candidate = HISTORY_STEP_STRATEGIES[i];
+            for (const candidate of HISTORY_STEP_STRATEGIES) {
               const matched = await queryPastDay(1, candidate);
               if (matched) {
                 latchedStrategy = candidate;
@@ -1001,10 +1023,9 @@ export default function App() {
             }
           }
 
-          if (latchedStrategy && session.isConnected) {
+          if (latchedStrategy) {
             for (let dayOffset = 2; dayOffset <= 6; dayOffset += 1) {
-              if (!session.isConnected) break;
-              await new Promise((resolve) => setTimeout(resolve, 150));
+              await new Promise((resolve) => setTimeout(resolve, 120));
               const matched = await queryPastDay(dayOffset, latchedStrategy);
               if (matched) {
                 pastDaysSynced += 1;
@@ -1012,7 +1033,7 @@ export default function App() {
             }
           }
 
-          if (pastDaysSynced === 0 && session.isConnected) {
+          if (pastDaysSynced === 0) {
             if (session.historyStepStrategy !== null) {
               session.setHistoryStepStrategy(null);
             }
@@ -1223,6 +1244,7 @@ export default function App() {
     async (result: Awaited<ReturnType<WebBleWatchSession['connectVirtual']>>) => {
       const resolved = resolveProtocolVersion(result.detectedProtocol, watch.protocolPreference);
       setHasAlertNotificationService(sessionRef.current!.hasAlertNotificationService);
+      watchConnectedRef.current = true;
       setWatch((prev) => ({
         ...prev,
         isConnected: true,
@@ -1264,7 +1286,8 @@ export default function App() {
       setConnectDialogOpen(false);
       showToast(`Connected to ${result.deviceName}`);
 
-      // Query verified 0xFEEA 0x5A Device Info (5A 00 manufacturer/protocol, 5A 01 firmware)
+      // Query verified 0xFEEA 0x5A Device Info (5A 00 manufacturer/protocol, 5A 01 firmware),
+      // then auto-sync host time if Auto-Sync on Connect is enabled.
       void (async () => {
         await transmitPacket(
           'Get Device Info · Manufacturer (0x5A 00)',
@@ -1279,6 +1302,12 @@ export default function App() {
           resolved,
           true
         );
+        if (autoSyncOnConnectRef.current && watchConnectedRef.current) {
+          await new Promise((r) => setTimeout(r, 180));
+          if (autoSyncOnConnectRef.current && watchConnectedRef.current) {
+            await handleSyncTimeRef.current();
+          }
+        }
       })();
     },
     [appendLog, showToast, transmitPacket, watch.protocolPreference]
@@ -1389,6 +1418,7 @@ export default function App() {
     setIsMeasuringSpo2(false);
     setIsMeasuringBloodPressure(false);
     setHasAlertNotificationService(false);
+    watchConnectedRef.current = false;
     setWatch((prev) => ({
       ...prev,
       isConnected: false,
@@ -1460,7 +1490,8 @@ export default function App() {
       const activeFormat = formatOverride ?? notificationFormat;
       const pkt = encodeNotification(resolved, iconId, title, body, maxBytes, activeFormat);
       const ok = await transmitPacket(sourceLabel, pkt, resolved, preferWriteNoResponse);
-      if ((!formatOverride || formatOverride === 'standard') && sessionRef.current!.hasAlertNotificationService) {
+      // Skip standard BLE ANS 0x2A46 during 0xFEEA formula test iterations so ANS doesn't mask which 0x41/0x64 formula worked
+      if (formatOverride === undefined && sessionRef.current!.hasAlertNotificationService) {
         const ansPkt = encodeStandardNewAlert(iconId, title, body);
         const ansSent = await sessionRef.current!.sendStandardNewAlert(ansPkt);
         if (ansSent) {
@@ -1566,17 +1597,30 @@ export default function App() {
     );
   };
 
-  // 1-second local scheduled alert engine
+  const handleSendNotificationRef = useRef(handleSendNotification);
+  handleSendNotificationRef.current = handleSendNotification;
+
+  // Deadline-driven local scheduled alert engine (zero background CPU wakeups when idle)
   useEffect(() => {
-    const id = window.setInterval(() => {
+    let earliestMs = Infinity;
+    for (const alert of scheduledAlerts) {
+      if (alert.enabled && alert.nextRunMs > 0 && alert.nextRunMs < earliestMs) {
+        earliestMs = alert.nextRunMs;
+      }
+    }
+    if (!Number.isFinite(earliestMs)) {
+      return;
+    }
+
+    const fireDueAlerts = () => {
       const nowMs = Date.now();
       setScheduledAlerts((prev) => {
         let changed = false;
         const next = prev.map((alert) => {
           if (!alert.enabled || alert.nextRunMs > nowMs) return alert;
           changed = true;
-          if (watch.isConnected) {
-            void handleSendNotification(
+          if (watchConnectedRef.current) {
+            void handleSendNotificationRef.current(
               alert.iconId,
               alert.title,
               alert.body,
@@ -1593,9 +1637,21 @@ export default function App() {
         });
         return changed ? next : prev;
       });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [handleSendNotification, watch.isConnected]);
+    };
+
+    const delayMs = Math.min(2_147_483_647, Math.max(0, earliestMs - Date.now()));
+    const timerId = window.setTimeout(fireDueAlerts, delayMs);
+    const onVisibilityChange = () => {
+      if (!document.hidden && Date.now() >= earliestMs) {
+        fireDueAlerts();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [scheduledAlerts]);
 
   const lastSyncedLabel = lastSyncedAt
     ? lastSyncedAt.toLocaleTimeString([], {
@@ -1618,11 +1674,11 @@ export default function App() {
   const currentNavMeta = NAV_ITEMS.find((n) => n.id === activeTab)!;
 
   return (
-    <div className="flex min-h-screen bg-[#F5F7FA] text-[#0F172A]">
+    <div className="flex min-h-screen bg-canvas text-ink">
       {/* Desktop / Tablet Material Navigation Rail (Debian amd64 / arm64) */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-[#E2E8F0] bg-white md:flex">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-border bg-surface md:flex">
         <div className="flex h-16 shrink-0 items-center px-6">
-          <span className="font-[family-name:var(--font-display)] text-xl font-bold tracking-tight text-[#0F172A] whitespace-nowrap">
+          <span className="font-[family-name:var(--font-display)] text-xl font-bold tracking-tight text-ink whitespace-nowrap">
             FitLink
           </span>
         </div>
@@ -1636,10 +1692,10 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex h-11 w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
+                className={`flex h-11 w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-accent ${
                   active
-                    ? 'bg-[#EFF6FF] text-[#2563EB]'
-                    : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                    ? 'bg-accent-tonal text-accent'
+                    : 'text-ink-muted hover:bg-surface-subtle hover:text-ink'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -1649,13 +1705,13 @@ export default function App() {
           })}
         </nav>
 
-        <div className="shrink-0 border-t border-[#E2E8F0] p-4">
-          <div className="truncate text-sm font-semibold text-[#0F172A]">
+        <div className="shrink-0 border-t border-border p-4">
+          <div className="truncate text-sm font-semibold text-ink">
             {watch.isConnected ? watch.deviceName : 'No watch paired'}
           </div>
           <div
             className={`mt-0.5 truncate text-xs ${
-              watch.isConnected ? 'text-[#16A34A]' : 'text-[#64748B]'
+              watch.isConnected ? 'text-[#16A34A]' : 'text-ink-subtle'
             }`}
           >
             {watch.isConnected
@@ -1668,12 +1724,12 @@ export default function App() {
       {/* Main Workspace Column */}
       <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0 md:pl-60">
         {/* Single-row Top App Bar */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-8 border-b border-[#E2E8F0] bg-white px-4 sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-8 border-b border-border bg-surface px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-[#0F172A] md:hidden whitespace-nowrap">
+            <span className="font-[family-name:var(--font-display)] text-lg font-bold tracking-tight text-ink md:hidden whitespace-nowrap">
               FitLink
             </span>
-            <h1 className="hidden truncate text-lg font-semibold text-[#0F172A] md:block">
+            <h1 className="hidden truncate text-lg font-semibold text-ink md:block">
               {currentNavMeta.label}
             </h1>
           </div>
@@ -1681,13 +1737,10 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setUseSystemPalette(false);
-                setDarkTheme(!effectiveDarkTheme);
-              }}
+              onClick={() => setThemeMode(effectiveDarkTheme ? 'light' : 'dark')}
               aria-label={effectiveDarkTheme ? 'Switch to light theme' : 'Switch to dark theme'}
               title={effectiveDarkTheme ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#CBD5E1] bg-white text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] focus-visible:outline-2 focus-visible:outline-[#2563EB] shrink-0"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border-strong bg-surface text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-accent shrink-0"
             >
               {effectiveDarkTheme ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -1697,7 +1750,7 @@ export default function App() {
               onClick={() => setSettingsDialogOpen(true)}
               aria-label="Open FitLink Settings"
               title="Settings"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#CBD5E1] bg-white text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] focus-visible:outline-2 focus-visible:outline-[#2563EB] shrink-0"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border-strong bg-surface text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-accent shrink-0"
             >
               <Settings className="h-4 w-4" />
             </button>
@@ -1780,6 +1833,10 @@ export default function App() {
                 resolveProtocolVersion(watch.detectedProtocol, watch.protocolPreference)
               )}
               mtuSize={watch.mtuSize}
+              maxNotificationBytes={maxNotificationTextBytes(
+                resolveProtocolVersion(watch.detectedProtocol, watch.protocolPreference),
+                watch.deviceInfo.firmware
+              )}
               notificationFormat={notificationFormat}
               onChangeNotificationFormat={setNotificationFormat}
               preferWriteNoResponse={preferWriteNoResponse}
@@ -1900,7 +1957,7 @@ export default function App() {
       {/* Compact Mobile Bottom Navigation Bar (Android form factor) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-5 border-t border-[#E2E8F0] bg-white md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-5 border-t border-border bg-surface md:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -1911,7 +1968,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab(item.id)}
               className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
-                active ? 'text-[#2563EB]' : 'text-[#64748B]'
+                active ? 'text-accent' : 'text-ink-subtle'
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -1933,20 +1990,11 @@ export default function App() {
 
       <SettingsDialog
         open={settingsDialogOpen}
-        useSystemPalette={useSystemPalette}
-        darkTheme={darkTheme}
-        effectiveDarkTheme={effectiveDarkTheme}
-        accentPalette={accentPalette}
+        themeMode={themeMode}
+        accentId={accentId}
         onClose={() => setSettingsDialogOpen(false)}
-        onToggleSystemPalette={setUseSystemPalette}
-        onSelectAccentPalette={(id) => {
-          setUseSystemPalette(false);
-          setAccentPalette(id);
-        }}
-        onToggleDarkTheme={(enabled) => {
-          setUseSystemPalette(false);
-          setDarkTheme(enabled);
-        }}
+        onChangeThemeMode={setThemeMode}
+        onChangeAccentId={setAccentId}
       />
 
       {toast && (

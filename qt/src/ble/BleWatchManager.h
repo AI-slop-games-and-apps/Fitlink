@@ -2,6 +2,7 @@
 
 #include "protocol/FeeaCodec.h"
 
+#include <QAbstractListModel>
 #include <QBluetoothDeviceDiscoveryAgent>
 #include <QBluetoothDeviceInfo>
 #include <QLowEnergyController>
@@ -16,6 +17,42 @@
 #include <QVariantMap>
 
 namespace fitlink {
+
+class DiscoveredDevicesModel : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    Q_PROPERTY(int length READ rowCount NOTIFY countChanged)
+
+public:
+    enum Roles {
+        DeviceIdRole = Qt::UserRole + 1,
+        NameRole,
+        RssiRole,
+        HasFeeaUuidRole
+    };
+
+    struct Entry {
+        QString id;
+        QString name;
+        int rssi = 0;
+        bool hasFeeaUuid = false;
+    };
+
+    explicit DiscoveredDevicesModel(QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void clear();
+    void upsertDevice(const QString &id, const QString &name, int rssi, bool hasFeeaUuid);
+
+signals:
+    void countChanged();
+
+private:
+    QList<Entry> m_entries;
+};
 
 struct GattOp {
     enum class Type {
@@ -83,7 +120,7 @@ public:
     QString deviceAddress() const { return m_deviceAddress; }
     int batteryLevel() const { return m_batteryLevel; }
     QVariantMap deviceInfo() const { return m_deviceInfo; }
-    QVariantList discoveredDevices() const { return m_discoveredDevicesVariant; }
+    DiscoveredDevicesModel *discoveredDevicesModel() { return &m_discoveredDevicesModel; }
 
     void startScan();
     void stopScan();
@@ -201,7 +238,7 @@ private:
 
     QBluetoothDeviceDiscoveryAgent *m_discoveryAgent = nullptr;
     QList<QBluetoothDeviceInfo> m_discoveredDevices;
-    QVariantList m_discoveredDevicesVariant;
+    DiscoveredDevicesModel m_discoveredDevicesModel;
 
     QLowEnergyController *m_controller = nullptr;
     QLowEnergyService *m_feeaService = nullptr;
@@ -213,6 +250,7 @@ private:
     QLowEnergyService *m_alertNotificationService = nullptr;
 
     QLowEnergyCharacteristic m_activityChar;
+    QLowEnergyCharacteristic m_auxReadChar;
     QLowEnergyCharacteristic m_dataOutChar;
     QLowEnergyCharacteristic m_dataInChar;
     QLowEnergyCharacteristic m_batteryChar;
@@ -246,6 +284,7 @@ private:
     // Multi-chunk 0xFEE3 notification frame reassembly buffer
     QByteArray m_rxAssemblyBuffer;
     int m_rxExpectedLength = 0;
+    qint64 m_rxLastChunkMs = 0;
 
     // Adaptive multi-day step history prober state
     HistoryStepStrategy m_detectedHistoryStrategy = HistoryStepStrategy::None;

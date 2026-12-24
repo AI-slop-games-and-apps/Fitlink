@@ -8,8 +8,10 @@ ScrollView {
     clip: true
     readonly property bool isNarrow: root.availableWidth < 560
 
+    readonly property var weeklyDays: appController.weeklyActivity
+
     property int selectedDayIndex: {
-        var list = appController.weeklyActivity
+        var list = root.weeklyDays
         for (var i = 0; i < list.length; ++i) {
             if (list[i].isToday) return i
         }
@@ -17,12 +19,14 @@ ScrollView {
     }
 
     property bool showHistory: false
+    property bool monthlyCellsDirty: true
     property int historyYear: appController.currentYear()
     property int historyMonth: appController.currentMonth()
     property string selectedHistoryDateKey: ""
     property var monthlyCells: []
 
     function refreshMonthlyCells() {
+        monthlyCellsDirty = false
         var list = appController.monthlyActivity(historyYear, historyMonth)
         monthlyCells = list
         // Keep selection valid within the displayed month
@@ -116,17 +120,19 @@ ScrollView {
         return qsTr("%1 steps · %2d").arg(totalSteps.toLocaleString()).arg(activeDays)
     }
 
-    Component.onCompleted: refreshMonthlyCells()
-
     Connections {
         target: appController
         function onActivityChanged() {
-            root.refreshMonthlyCells()
+            if (root.showHistory) {
+                root.refreshMonthlyCells()
+            } else {
+                root.monthlyCellsDirty = true
+            }
         }
     }
 
     function maxChartMeters() {
-        var list = appController.weeklyActivity
+        var list = root.weeklyDays
         var maxVal = Math.max(appController.dailyDistanceGoalMeters * 1.15, 1000)
         for (var i = 0; i < list.length; ++i) {
             if (list[i].distanceMeters > maxVal) {
@@ -137,7 +143,7 @@ ScrollView {
     }
 
     function weeklyTotalMeters() {
-        var list = appController.weeklyActivity
+        var list = root.weeklyDays
         var sum = 0
         for (var i = 0; i < list.length; ++i) {
             sum += list[i].distanceMeters
@@ -146,7 +152,7 @@ ScrollView {
     }
 
     function goalDaysCount() {
-        var list = appController.weeklyActivity
+        var list = root.weeklyDays
         var count = 0
         for (var i = 0; i < list.length; ++i) {
             if (list[i].distanceMeters >= appController.dailyDistanceGoalMeters && list[i].hasData) {
@@ -157,7 +163,7 @@ ScrollView {
     }
 
     function selectedDayData() {
-        var list = appController.weeklyActivity
+        var list = root.weeklyDays
         if (!list || list.length === 0) {
             return { dayFull: "Today", dateLabel: "", isToday: true, steps: 0, distanceMeters: 0, hasData: false }
         }
@@ -789,7 +795,7 @@ ScrollView {
                         spacing: 8
 
                         Repeater {
-                            model: appController.weeklyActivity
+                            model: root.weeklyDays
                             delegate: Item {
                                 required property int index
                                 required property var modelData

@@ -57,7 +57,6 @@ ApplicationWindow {
 
     SettingsDialog {
         id: settingsDialog
-        blurSource: appContent
     }
 
     Connections {

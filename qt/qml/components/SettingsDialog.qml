@@ -1,14 +1,9 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Effects
 import QtQuick.Layouts
 
 Popup {
     id: root
-    property Item blurSource: null
-    readonly property bool useBackdropBlur: root.visible
-                                            && root.blurSource !== null
-                                            && themeManager.activeStyle === "Cutie"
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -89,35 +84,19 @@ Popup {
     // "" | "protocol" | "about" | "license"
     property string aboutDetail: ""
 
-    readonly property var paletteOptions: [
-        { id: "cobalt", label: qsTr("Cobalt Blue"), swatch: "#2563EB" },
-        { id: "teal",   label: qsTr("Deep Teal"),   swatch: "#0F766E" },
-        { id: "sage",   label: qsTr("Pine Sage"),   swatch: "#15803D" },
-        { id: "indigo", label: qsTr("Slate Indigo"), swatch: "#4F46E5" }
+    readonly property var modeOptions: [
+        { id: "system", label: qsTr("System") },
+        { id: "light",  label: qsTr("Light") },
+        { id: "dark",   label: qsTr("Dark") }
     ]
 
-    function styleLabel(name) {
-        switch (name) {
-        case "org.kde.desktop": return qsTr("KDE (Breeze)");
-        case "Cutie": return qsTr("Cutie");
-        case "Material": return qsTr("Material");
-        case "Fusion": return qsTr("Fusion");
-        case "Basic": return qsTr("Basic");
-        default: return name;
-        }
-    }
-
-    function desktopLabel(de) {
-        switch (de) {
-        case "cutie": return qsTr("Cutie");
-        case "kde": return qsTr("KDE Plasma");
-        case "gtk": return qsTr("GNOME / GTK");
-        case "android": return qsTr("Android");
-        case "windows": return qsTr("Windows");
-        case "macos": return qsTr("macOS");
-        default: return qsTr("Other");
-        }
-    }
+    readonly property var accentOptions: [
+        { id: "system", label: qsTr("System Accent"), swatch: "" },
+        { id: "cobalt", label: qsTr("Cobalt Blue"),   swatch: "#2563EB" },
+        { id: "teal",   label: qsTr("Deep Teal"),     swatch: "#0F766E" },
+        { id: "sage",   label: qsTr("Pine Sage"),     swatch: "#15803D" },
+        { id: "indigo", label: qsTr("Slate Indigo"),  swatch: "#4F46E5" }
+    ]
 
     readonly property var aboutItems: [
         {
@@ -142,23 +121,8 @@ Popup {
         bodyFlick.contentY = 0
     }
 
-    Overlay.modal: Item {
-        MultiEffect {
-            anchors.fill: parent
-            source: root.useBackdropBlur ? root.blurSource : null
-            visible: root.useBackdropBlur
-            blurEnabled: root.useBackdropBlur
-            blur: 1.0
-            blurMax: 40
-            autoPaddingEnabled: false
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            color: root.useBackdropBlur
-                   ? (themeManager.effectiveDarkMode ? "#66000000" : "#40000000")
-                   : "#73000000"
-        }
+    Overlay.modal: Rectangle {
+        color: "#73000000"
     }
 
     background: Rectangle {
@@ -366,67 +330,139 @@ Popup {
                 Column {
                     visible: root.activeTab === 0
                     width: parent.width
-                    spacing: 16
+                    spacing: 18
 
-                    // Follow System Theme & Accent Card
-                    Rectangle {
+                    // 1. Independent Theme Mode (System / Light / Dark)
+                    Column {
                         width: parent.width
-                        height: Math.max(68, sysPaletteRow.implicitHeight + 28)
-                        radius: 16
-                        color: themeManager.surfaceSubtleColor
-                        border.color: themeManager.borderColor
-                        border.width: 1
+                        spacing: 8
 
-                        RowLayout {
-                            id: sysPaletteRow
-                            x: 14
-                            y: 14
-                            width: Math.max(0, parent.width - 28)
-                            spacing: 12
+                        Label {
+                            width: parent.width
+                            text: qsTr("Theme")
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            color: themeManager.textPrimaryColor
+                        }
 
-                            Column {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                spacing: 3
+                        Rectangle {
+                            width: parent.width
+                            height: 44
+                            radius: 14
+                            color: themeManager.surfaceSubtleColor
+                            border.color: themeManager.borderColor
+                            border.width: 1
 
-                                Label {
-                                    width: parent.width
-                                    text: qsTr("Follow System Theme & Accent")
-                                    font.pixelSize: 14
-                                    font.weight: Font.DemiBold
-                                    color: themeManager.textPrimaryColor
-                                    wrapMode: Text.WordWrap
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 4
+                                spacing: 4
+
+                                Repeater {
+                                    model: root.modeOptions
+                                    delegate: AbstractButton {
+                                        id: modeBtn
+                                        required property var modelData
+                                        readonly property bool isSelected: themeManager.themeMode === modelData.id
+
+                                        padding: 0
+                                        hoverEnabled: true
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        onClicked: themeManager.themeMode = modelData.id
+
+                                        background: Rectangle {
+                                            radius: 10
+                                            color: modeBtn.isSelected
+                                                   ? themeManager.accentTonalColor
+                                                   : (modeBtn.hovered ? themeManager.surfaceMutedColor : "transparent")
+                                            border.width: modeBtn.isSelected ? 1 : 0
+                                            border.color: themeManager.accentBorderColor
+                                        }
+
+                                        contentItem: Label {
+                                            text: modeBtn.modelData.label
+                                            font.pixelSize: 13
+                                            font.weight: modeBtn.isSelected ? Font.DemiBold : Font.Medium
+                                            color: modeBtn.isSelected ? themeManager.accentColor : themeManager.textSecondaryColor
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
                                 }
-                                Label {
-                                    width: parent.width
-                                    text: qsTr("Uses Debian (xdg-desktop-portal) or Android (Material You) theme & accent palette")
-                                    font.pixelSize: 12
-                                    color: themeManager.textMutedColor
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-
-                            FitSwitch {
-                                Layout.alignment: Qt.AlignVCenter
-                                checked: themeManager.useSystemPalette
-                                onToggled: themeManager.useSystemPalette = checked
                             }
                         }
                     }
 
-                    // Custom Color Palettes (2x2 Grid)
+                    // 2. Independent Accent Color (System + 4 Built-in Palettes)
                     Column {
                         width: parent.width
                         spacing: 10
 
                         Label {
                             width: parent.width
-                            text: qsTr("Color Palette")
+                            text: qsTr("Accent Color")
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             color: themeManager.textPrimaryColor
                         }
 
+                        // System Accent full-width chip
+                        Rectangle {
+                            id: sysAccentChip
+                            readonly property bool isSelected: themeManager.accentId === "system"
+                            width: parent.width
+                            height: 46
+                            radius: 14
+                            color: sysAccentChip.isSelected
+                                   ? themeManager.accentTonalColor
+                                   : (sysAccentMouse.pressed || sysAccentMouse.containsMouse
+                                      ? themeManager.surfaceMutedColor
+                                      : themeManager.surfaceSubtleColor)
+                            border.color: sysAccentChip.isSelected
+                                          ? themeManager.accentBorderColor
+                                          : themeManager.borderColor
+                            border.width: 1
+
+                            MouseArea {
+                                id: sysAccentMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: themeManager.accentId = "system"
+                            }
+
+                            RowLayout {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                spacing: 9
+
+                                Rectangle {
+                                    width: 16
+                                    height: 16
+                                    radius: 8
+                                    color: themeManager.accentColor
+                                    border.width: 1
+                                    border.color: themeManager.borderStrongColor
+                                }
+
+                                Label {
+                                    text: qsTr("System Accent (OS / Material You)")
+                                    font.pixelSize: 13
+                                    font.weight: sysAccentChip.isSelected ? Font.DemiBold : Font.Medium
+                                    color: sysAccentChip.isSelected
+                                           ? themeManager.textPrimaryColor
+                                           : themeManager.textSecondaryColor
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+                        }
+
+                        // 2x2 Built-in Palettes Grid
                         Grid {
                             id: paletteGrid
                             width: parent.width
@@ -435,12 +471,11 @@ Popup {
                             rowSpacing: 10
 
                             Repeater {
-                                model: root.paletteOptions
+                                model: root.accentOptions.slice(1)
                                 delegate: Rectangle {
                                     id: swatchChip
                                     required property var modelData
-                                    readonly property bool isSelected: !themeManager.useSystemPalette
-                                                                       && themeManager.colorPaletteId === modelData.id
+                                    readonly property bool isSelected: themeManager.accentId === modelData.id
 
                                     width: Math.max(0, Math.floor((paletteGrid.width - paletteGrid.columnSpacing) / 2))
                                     height: 46
@@ -460,7 +495,7 @@ Popup {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: themeManager.colorPaletteId = swatchChip.modelData.id
+                                        onClicked: themeManager.accentId = swatchChip.modelData.id
                                     }
 
                                     RowLayout {
@@ -490,123 +525,6 @@ Popup {
                                         }
                                     }
                                 }
-                            }
-                        }
-                    }
-
-                    // Dedicated Dark Theme Switch Card
-                    Rectangle {
-                        width: parent.width
-                        height: Math.max(68, darkThemeRow.implicitHeight + 28)
-                        radius: 16
-                        color: themeManager.surfaceSubtleColor
-                        border.color: themeManager.borderColor
-                        border.width: 1
-
-                        RowLayout {
-                            id: darkThemeRow
-                            x: 14
-                            y: 14
-                            width: Math.max(0, parent.width - 28)
-                            spacing: 12
-
-                            Column {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                spacing: 3
-
-                                Label {
-                                    width: parent.width
-                                    text: qsTr("Dark Theme")
-                                    font.pixelSize: 14
-                                    font.weight: Font.DemiBold
-                                    color: themeManager.textPrimaryColor
-                                    wrapMode: Text.WordWrap
-                                }
-                                Label {
-                                    width: parent.width
-                                    text: themeManager.useSystemPalette
-                                          ? qsTr("Following system (%1) — toggle to override")
-                                                .arg(themeManager.effectiveDarkMode ? qsTr("Dark") : qsTr("Light"))
-                                          : qsTr("Switch between light and dark surface appearance")
-                                    font.pixelSize: 12
-                                    color: themeManager.textMutedColor
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-
-                            FitSwitch {
-                                Layout.alignment: Qt.AlignVCenter
-                                checked: themeManager.effectiveDarkMode
-                                onToggled: themeManager.darkMode = checked
-                            }
-                        }
-                    }
-
-                    // Interface Style (Qt Quick Controls style): detection and override
-                    Rectangle {
-                        width: parent.width
-                        height: styleCol.implicitHeight + 28
-                        radius: 16
-                        color: themeManager.surfaceSubtleColor
-                        border.color: themeManager.borderColor
-                        border.width: 1
-
-                        Column {
-                            id: styleCol
-                            x: 14
-                            y: 14
-                            width: Math.max(0, parent.width - 28)
-                            spacing: 12
-
-                            Column {
-                                width: parent.width
-                                spacing: 3
-
-                                Label {
-                                    width: parent.width
-                                    text: qsTr("Interface Style")
-                                    font.pixelSize: 14
-                                    font.weight: Font.DemiBold
-                                    color: themeManager.textPrimaryColor
-                                    wrapMode: Text.WordWrap
-                                }
-                                Label {
-                                    width: parent.width
-                                    text: qsTr("Detected desktop: %1 · Active style: %2")
-                                          .arg(root.desktopLabel(themeManager.desktopEnvironment))
-                                          .arg(root.styleLabel(themeManager.activeStyle))
-                                    font.pixelSize: 12
-                                    color: themeManager.textMutedColor
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-
-                            FitComboBox {
-                                id: styleCombo
-                                width: parent.width
-                                textRole: "label"
-                                valueRole: "value"
-                                model: {
-                                    var m = [{ label: qsTr("Automatic (follow desktop)"), value: "auto" }];
-                                    var s = themeManager.availableStyles;
-                                    for (var i = 0; i < s.length; ++i) {
-                                        m.push({ label: root.styleLabel(s[i]), value: s[i] });
-                                    }
-                                    return m;
-                                }
-                                currentIndex: Math.max(0, indexOfValue(themeManager.styleOverride))
-                                onActivated: themeManager.styleOverride = currentValue
-                            }
-
-                            Label {
-                                width: parent.width
-                                visible: themeManager.restartRequired
-                                text: qsTr("Restart FitLink to apply the new style.")
-                                font.pixelSize: 12
-                                font.weight: Font.DemiBold
-                                color: themeManager.accentColor
-                                wrapMode: Text.WordWrap
                             }
                         }
                     }

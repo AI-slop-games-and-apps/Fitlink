@@ -255,12 +255,15 @@ ColumnLayout {
                         }
 
                         Label {
-                            text: qsTr("%1 / 128 UTF-8 bytes · %2 BLE chunk(s) at %3B MTU")
+                            text: qsTr("%1 / %2 UTF-8 bytes · %3 BLE chunk(s) at %4B MTU")
                                   .arg(appController.utf8ByteLength(titleInput.text, bodyInput.text))
+                                  .arg(appController.maxNotificationBytes)
                                   .arg(appController.estimatedChunkCount(titleInput.text, bodyInput.text))
                                   .arg(appController.mtuSize)
                             font.pixelSize: 12
-                            color: themeManager.textMutedColor
+                            color: appController.utf8ByteLength(titleInput.text, bodyInput.text) > appController.maxNotificationBytes
+                                   ? "#D97706"
+                                   : themeManager.textMutedColor
                         }
 
                         Rectangle {
@@ -488,7 +491,7 @@ ColumnLayout {
                         }
 
                         Label {
-                            visible: appController.packetLog.length === 0
+                            visible: appController.packetLogCount === 0
                             text: qsTr("Connect watch and send a test to inspect exact TX/RX hex.")
                             font.pixelSize: 12
                             color: themeManager.textMutedColor
@@ -497,10 +500,11 @@ ColumnLayout {
                         }
 
                         Repeater {
-                            model: Math.min(4, appController.packetLog.length)
+                            model: (root.visible && subTabs.currentIndex === 0)
+                                   ? appController.recentPacketLog.slice(0, 4)
+                                   : []
                             delegate: ColumnLayout {
-                                required property int index
-                                property var entry: appController.packetLog[index]
+                                required property var modelData
                                 Layout.fillWidth: true
                                 spacing: 2
 
@@ -508,16 +512,16 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 8
                                     Label {
-                                        text: entry ? (entry.direction.toUpperCase() + " " + entry.timestamp) : ""
+                                        text: modelData.direction.toUpperCase() + " " + modelData.timestamp
                                         font.pixelSize: 11
                                         font.weight: Font.Bold
                                         font.family: "monospace"
-                                        color: entry && entry.direction === "rx"
+                                        color: modelData.direction === "rx"
                                                ? "#16A34A"
-                                               : (entry && entry.status === "error" ? "#DC2626" : themeManager.accentColor)
+                                               : (modelData.status === "error" ? "#DC2626" : themeManager.accentColor)
                                     }
                                     Label {
-                                        text: entry ? entry.actionLabel : ""
+                                        text: modelData.actionLabel
                                         font.pixelSize: 12
                                         font.weight: Font.Medium
                                         color: themeManager.textPrimaryColor
@@ -526,7 +530,7 @@ ColumnLayout {
                                     }
                                 }
                                 Label {
-                                    text: entry ? entry.hexPreview : ""
+                                    text: modelData.hexPreview
                                     font.pixelSize: 11
                                     font.family: "monospace"
                                     color: themeManager.textSecondaryColor

@@ -428,7 +428,7 @@ ScrollView {
                 }
 
                 Label {
-                    visible: appController.packetLog.length === 0
+                    visible: appController.packetLogCount === 0
                     text: qsTr("No commands sent yet. Pair a watch and sync time or send a test notification.")
                     font.pixelSize: 13
                     color: themeManager.textMutedColor
@@ -437,7 +437,7 @@ ScrollView {
                 }
 
                 Repeater {
-                    model: appController.packetLog.slice(0, 5)
+                    model: root.visible ? appController.recentPacketLog : []
                     delegate: RowLayout {
                         required property var modelData
                         Layout.fillWidth: true

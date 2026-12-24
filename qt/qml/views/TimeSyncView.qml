@@ -9,9 +9,15 @@ ScrollView {
 
     property date currentNow: new Date()
 
+    onVisibleChanged: {
+        if (visible) {
+            root.currentNow = new Date()
+        }
+    }
+
     Timer {
         interval: 1000
-        running: true
+        running: root.visible && Qt.application.state === Qt.ApplicationActive
         repeat: true
         onTriggered: root.currentNow = new Date()
     }

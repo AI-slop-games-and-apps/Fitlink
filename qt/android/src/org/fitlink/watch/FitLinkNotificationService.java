@@ -15,9 +15,12 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.telecom.TelecomManager;
 import android.util.Log;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class FitLinkNotificationService extends NotificationListenerService {
     private static final String TAG = "FitLinkNotifService";
+    private static final int MAX_LABEL_CACHE_ENTRIES = 256;
+    private static final ConcurrentHashMap<String, String> APP_LABEL_CACHE = new ConcurrentHashMap<>();
 
     // Implemented in src/notifications/AndroidNotificationBridge.cpp via JNIEXPORT
     public static native void nativeOnNotificationPosted(
@@ -136,11 +139,26 @@ public class FitLinkNotificationService extends NotificationListenerService {
     }
 
     private String resolveAppLabel(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return "";
+        }
+        String cached = APP_LABEL_CACHE.get(packageName);
+        if (cached != null) {
+            return cached;
+        }
         try {
             PackageManager pm = getPackageManager();
             ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
             CharSequence label = pm.getApplicationLabel(info);
-            return label != null ? label.toString() : packageName;
+            String resolved = label != null ? label.toString().trim() : "";
+            if (resolved.isEmpty()) {
+                resolved = packageName;
+            }
+            if (APP_LABEL_CACHE.size() >= MAX_LABEL_CACHE_ENTRIES) {
+                APP_LABEL_CACHE.clear();
+            }
+            APP_LABEL_CACHE.put(packageName, resolved);
+            return resolved;
         } catch (Throwable ignored) {
             return packageName;
         }

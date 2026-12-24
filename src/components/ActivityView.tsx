@@ -104,15 +104,15 @@ function metersToDisplay(meters: number, unit: DistanceUnit, decimals = 2): stri
 }
 
 function getHeartRateStatus(bpm: number | null): { label: string; colorClass: string } {
-  if (bpm === null) return { label: 'No reading yet', colorClass: 'text-[#64748B]' };
-  if (bpm < 60) return { label: 'Resting · Low', colorClass: 'text-[#2563EB]' };
+  if (bpm === null) return { label: 'No reading yet', colorClass: 'text-ink-subtle' };
+  if (bpm < 60) return { label: 'Resting · Low', colorClass: 'text-accent' };
   if (bpm <= 100) return { label: 'Normal Resting', colorClass: 'text-[#16A34A]' };
   if (bpm <= 135) return { label: 'Elevated · Active', colorClass: 'text-[#D97706]' };
   return { label: 'High Intensity', colorClass: 'text-[#DC2626]' };
 }
 
 function getSpo2Status(spo2: number | null): { label: string; colorClass: string } {
-  if (spo2 === null) return { label: 'No reading yet', colorClass: 'text-[#64748B]' };
+  if (spo2 === null) return { label: 'No reading yet', colorClass: 'text-ink-subtle' };
   if (spo2 >= 95) return { label: 'Normal (95–100%)', colorClass: 'text-[#16A34A]' };
   if (spo2 >= 90) return { label: 'Borderline (90–94%)', colorClass: 'text-[#D97706]' };
   return { label: 'Low (<90%)', colorClass: 'text-[#DC2626]' };
@@ -122,8 +122,8 @@ function getBloodPressureStatus(
   sys: number | null,
   dia: number | null
 ): { label: string; colorClass: string } {
-  if (sys === null || dia === null) return { label: 'No reading yet', colorClass: 'text-[#64748B]' };
-  if (sys < 120 && dia < 80) return { label: 'Normal', colorClass: 'text-[#2563EB]' };
+  if (sys === null || dia === null) return { label: 'No reading yet', colorClass: 'text-ink-subtle' };
+  if (sys < 120 && dia < 80) return { label: 'Normal', colorClass: 'text-accent' };
   if (sys < 130 && dia < 80) return { label: 'Elevated', colorClass: 'text-[#D97706]' };
   return { label: 'High', colorClass: 'text-[#DC2626]' };
 }
@@ -357,13 +357,13 @@ export function ActivityView({
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8">
       {/* 1. Compact Top Daily Activity Card (2x2 Grid, no Connect Watch button) */}
-      <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] px-4 py-3 sm:px-5">
+      <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-[#2563EB]" />
-              <h2 className="text-sm font-semibold text-[#0F172A]">Daily Activity</h2>
-              <span className="text-xs text-[#64748B] tabular-nums">
+              <Activity className="h-4 w-4 text-accent" />
+              <h2 className="text-sm font-semibold text-ink">Daily Activity</h2>
+              <span className="text-xs text-ink-subtle tabular-nums">
                 · {activity.lastActivitySyncedAt ? `Synced ${activity.lastActivitySyncedAt}` : 'Not synced yet'}
               </span>
             </div>
@@ -374,7 +374,7 @@ export function ActivityView({
             <div
               role="group"
               aria-label="Distance unit"
-              className="inline-flex h-8 items-center rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] p-0.5"
+              className="inline-flex h-8 items-center rounded-lg border border-border-strong bg-surface-subtle p-0.5"
             >
               <button
                 type="button"
@@ -382,8 +382,8 @@ export function ActivityView({
                 aria-pressed={unit === 'km'}
                 className={`h-7 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                   unit === 'km'
-                    ? 'bg-white text-[#2563EB] shadow-xs'
-                    : 'text-[#475569] hover:text-[#0F172A]'
+                    ? 'bg-surface text-accent shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 km
@@ -394,8 +394,8 @@ export function ActivityView({
                 aria-pressed={unit === 'mi'}
                 className={`h-7 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                   unit === 'mi'
-                    ? 'bg-white text-[#2563EB] shadow-xs'
-                    : 'text-[#475569] hover:text-[#0F172A]'
+                    ? 'bg-surface text-accent shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 mi
@@ -406,7 +406,7 @@ export function ActivityView({
               type="button"
               onClick={onRefresh}
               disabled={!isConnected || isSyncing}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white transition-colors hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] whitespace-nowrap shrink-0"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
               <span>{isSyncing ? 'Syncing...' : 'Refresh'}</span>
@@ -417,20 +417,20 @@ export function ActivityView({
         {/* Compact 2x2 Metrics Grid */}
         <div className="grid grid-cols-2">
           {/* Row 1, Col 1: Distance Walked */}
-          <div className="border-r border-b border-[#E2E8F0] px-4 py-3.5 sm:px-5">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
-              <Route className="h-3.5 w-3.5 text-[#2563EB]" />
+          <div className="border-r border-b border-border px-4 py-3.5 sm:px-5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-subtle">
+              <Route className="h-3.5 w-3.5 text-accent" />
               <span>Distance Walked</span>
             </div>
             <div className="mt-1 flex items-baseline gap-1">
-              <span className="font-mono text-2xl font-semibold tracking-tight text-[#0F172A] tabular-nums">
+              <span className="font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums">
                 {todayDistanceMeters !== null
                   ? metersToDisplay(todayDistanceMeters, unit, 2)
                   : '--'}
               </span>
-              <span className="text-xs font-medium text-[#64748B]">{unit}</span>
+              <span className="text-xs font-medium text-ink-subtle">{unit}</span>
             </div>
-            <div className="mt-0.5 truncate text-[11px] text-[#64748B] tabular-nums">
+            <div className="mt-0.5 truncate text-[11px] text-ink-subtle tabular-nums">
               {todayGoalPct !== null
                 ? `${todayGoalPct}% of ${metersToDisplay(goalMeters, unit, 1)} ${unit} goal`
                 : `Goal ${metersToDisplay(goalMeters, unit, 1)} ${unit}`}
@@ -438,38 +438,38 @@ export function ActivityView({
           </div>
 
           {/* Row 1, Col 2: Steps Taken */}
-          <div className="border-b border-[#E2E8F0] px-4 py-3.5 sm:px-5">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
+          <div className="border-b border-border px-4 py-3.5 sm:px-5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-subtle">
               <Footprints className="h-3.5 w-3.5 text-[#16A34A]" />
               <span>Steps Taken</span>
             </div>
             <div className="mt-1 flex items-baseline gap-1">
-              <span className="font-mono text-2xl font-semibold tracking-tight text-[#0F172A] tabular-nums">
+              <span className="font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums">
                 {todaySteps !== null ? todaySteps.toLocaleString() : '--'}
               </span>
-              <span className="text-xs font-medium text-[#64748B]">steps</span>
+              <span className="text-xs font-medium text-ink-subtle">steps</span>
             </div>
-            <div className="mt-0.5 truncate text-[11px] text-[#64748B]">
+            <div className="mt-0.5 truncate text-[11px] text-ink-subtle">
               {todaySteps !== null ? 'Today via 0xFEEA' : 'Awaiting sync'}
             </div>
           </div>
 
           {/* Row 2, Col 1: Heart Rate */}
-          <div className="border-r border-[#E2E8F0] px-4 py-3.5 sm:px-5">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
+          <div className="border-r border-border px-4 py-3.5 sm:px-5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-subtle">
               <HeartPulse className="h-3.5 w-3.5 text-[#DC2626]" />
               <span>Heart Rate</span>
             </div>
             <div className="mt-1 flex items-baseline gap-1">
-              <span className="font-mono text-2xl font-semibold tracking-tight text-[#0F172A] tabular-nums">
+              <span className="font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums">
                 {activity.latestHeartRate !== null ? activity.latestHeartRate : '--'}
               </span>
-              <span className="text-xs font-medium text-[#64748B]">bpm</span>
+              <span className="text-xs font-medium text-ink-subtle">bpm</span>
             </div>
             <div className={`mt-0.5 truncate text-[11px] font-medium ${hrStatus.colorClass}`}>
               {hrStatus.label}
               {activity.heartRateUpdatedAt ? (
-                <span className="font-normal text-[#64748B] tabular-nums">
+                <span className="font-normal text-ink-subtle tabular-nums">
                   {' '}
                   · {activity.heartRateUpdatedAt}
                 </span>
@@ -479,20 +479,20 @@ export function ActivityView({
 
           {/* Row 2, Col 2: SpO2 */}
           <div className="px-4 py-3.5 sm:px-5">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-subtle">
               <Droplets className="h-3.5 w-3.5 text-[#16A34A]" />
               <span>SpO2</span>
             </div>
             <div className="mt-1 flex items-baseline gap-1">
-              <span className="font-mono text-2xl font-semibold tracking-tight text-[#0F172A] tabular-nums">
+              <span className="font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums">
                 {activity.latestSpo2 !== null ? activity.latestSpo2 : '--'}
               </span>
-              <span className="text-xs font-medium text-[#64748B]">%</span>
+              <span className="text-xs font-medium text-ink-subtle">%</span>
             </div>
             <div className={`mt-0.5 truncate text-[11px] font-medium ${spo2Status.colorClass}`}>
               {spo2Status.label}
               {activity.spo2UpdatedAt ? (
-                <span className="font-normal text-[#64748B] tabular-nums">
+                <span className="font-normal text-ink-subtle tabular-nums">
                   {' '}
                   · {activity.spo2UpdatedAt}
                 </span>
@@ -503,7 +503,7 @@ export function ActivityView({
       </section>
 
       {/* 2. Dual-Page Sliding Card: Mon–Sun Weekly Distance <-> Monthly Step Calendar */}
-      <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white">
+      <section className="overflow-hidden rounded-2xl border border-border bg-surface">
         <div
           className="flex w-[200%] items-stretch transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
           style={{ transform: isHistoryOpen ? 'translateX(-50%)' : 'translateX(0%)' }}
@@ -516,8 +516,8 @@ export function ActivityView({
             <div>
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="text-base font-semibold text-[#0F172A]">Weekly Distance</h3>
-                  <p className="mt-0.5 text-xs text-[#64748B] tabular-nums">
+                  <h3 className="text-base font-semibold text-ink">Weekly Distance</h3>
+                  <p className="mt-0.5 text-xs text-ink-subtle tabular-nums">
                     Weekly total: {metersToDisplay(weeklyTotalMeters, unit, 2)} {unit} · {daysMetGoal}/7
                     {' '}days met daily goal
                   </p>
@@ -528,7 +528,7 @@ export function ActivityView({
                   type="button"
                   onClick={openHistoryPage}
                   tabIndex={isHistoryOpen ? -1 : 0}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white transition-colors hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] whitespace-nowrap shrink-0"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-medium text-white transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent whitespace-nowrap shrink-0"
                 >
                   <Calendar className="h-3.5 w-3.5" />
                   <span>History</span>
@@ -537,20 +537,20 @@ export function ActivityView({
 
               {/* Daily Distance Goal Adjuster */}
               <div className="mt-3 flex items-center justify-end gap-2">
-                <span className="text-xs font-medium text-[#64748B] whitespace-nowrap">
+                <span className="text-xs font-medium text-ink-subtle whitespace-nowrap">
                   Daily Goal
                 </span>
-                <div className="inline-flex h-8 items-center rounded-xl border border-[#CBD5E1] bg-white">
+                <div className="inline-flex h-8 items-center rounded-xl border border-border-strong bg-surface">
                   <button
                     type="button"
                     onClick={() => stepGoalMeters(-1)}
                     tabIndex={isHistoryOpen ? -1 : 0}
                     aria-label="Decrease daily distance goal"
-                    className="flex h-full w-8 items-center justify-center text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] rounded-l-xl"
+                    className="flex h-full w-8 items-center justify-center text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink rounded-l-xl"
                   >
                     <Minus className="h-3.5 w-3.5" />
                   </button>
-                  <span className="min-w-[4.5rem] px-2 text-center font-mono text-xs font-semibold text-[#0F172A] tabular-nums whitespace-nowrap">
+                  <span className="min-w-[4.5rem] px-2 text-center font-mono text-xs font-semibold text-ink tabular-nums whitespace-nowrap">
                     {metersToDisplay(goalMeters, unit, 1)} {unit}
                   </span>
                   <button
@@ -558,7 +558,7 @@ export function ActivityView({
                     onClick={() => stepGoalMeters(1)}
                     tabIndex={isHistoryOpen ? -1 : 0}
                     aria-label="Increase daily distance goal"
-                    className="flex h-full w-8 items-center justify-center text-[#475569] transition-colors hover:bg-[#F8FAFC] hover:text-[#0F172A] rounded-r-xl"
+                    className="flex h-full w-8 items-center justify-center text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink rounded-r-xl"
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
@@ -571,10 +571,10 @@ export function ActivityView({
             {/* Dashed Daily Goal Reference Line aligned 1:1 with the h-36 bar plot area */}
             <div className="pointer-events-none absolute inset-x-0 bottom-[2.25rem] z-10 h-36">
               <div
-                className="absolute inset-x-0 border-t border-dashed border-[#94A3B8]"
+                className="absolute inset-x-0 border-t border-dashed border-border-strong"
                 style={{ bottom: `${goalLineBottomPct}%` }}
               >
-                <span className="absolute -top-5 right-0 bg-white/90 px-1 font-mono text-[11px] font-medium text-[#64748B] tabular-nums">
+                <span className="absolute -top-5 right-0 bg-surface/90 px-1 font-mono text-[11px] font-medium text-ink-subtle tabular-nums">
                   Goal {metersToDisplay(goalMeters, unit, 1)} {unit}
                 </span>
               </div>
@@ -591,12 +591,12 @@ export function ActivityView({
                     : 2;
 
                 const barColorClass = isSelected
-                  ? 'bg-[#2563EB]'
+                  ? 'bg-accent'
                   : metGoal
                   ? 'bg-[#16A34A]'
                   : day.distanceMeters > 0
-                  ? 'bg-[#93C5FD] group-hover:bg-[#60A5FA]'
-                  : 'bg-[#E2E8F0]';
+                  ? 'bg-accent/45 group-hover:bg-accent/70'
+                  : 'bg-border';
 
                 return (
                   <button
@@ -605,16 +605,16 @@ export function ActivityView({
                     onClick={() => setSelectedDayIdx(idx)}
                     aria-pressed={isSelected}
                     aria-label={`${day.dayFull}, ${metersToDisplay(day.distanceMeters, unit, 2)} ${unit}, ${day.steps} steps`}
-                    className="group flex h-full flex-col items-center justify-end focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] rounded-lg"
+                    className="group flex h-full flex-col items-center justify-end focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent rounded-lg"
                   >
                     <div className="flex h-44 w-full flex-col items-center justify-end">
                       <span
                         className={`mb-1.5 font-mono text-[11px] tabular-nums transition-colors ${
                           isSelected
-                            ? 'font-semibold text-[#2563EB]'
+                            ? 'font-semibold text-accent'
                             : day.distanceMeters > 0
-                            ? 'text-[#64748B] group-hover:text-[#0F172A]'
-                            : 'text-[#CBD5E1]'
+                            ? 'text-ink-subtle group-hover:text-ink'
+                            : 'text-ink-subtle'
                         }`}
                       >
                         {day.distanceMeters > 0
@@ -633,17 +633,17 @@ export function ActivityView({
                       <span
                         className={`text-xs transition-colors ${
                           isSelected
-                            ? 'font-semibold text-[#2563EB]'
+                            ? 'font-semibold text-accent'
                             : day.isToday
-                            ? 'font-semibold text-[#0F172A]'
-                            : 'font-medium text-[#64748B]'
+                            ? 'font-semibold text-ink'
+                            : 'font-medium text-ink-subtle'
                         }`}
                       >
                         {day.dayShort}
                       </span>
                       {day.isToday && (
                         <span
-                          className="mt-0.5 h-1 w-1 rounded-full bg-[#2563EB]"
+                          className="mt-0.5 h-1 w-1 rounded-full bg-accent"
                           aria-hidden="true"
                         />
                       )}
@@ -658,15 +658,15 @@ export function ActivityView({
 
           {/* Selected Day Details Footer */}
           {selectedDay && (
-            <div className="mt-4 flex flex-col gap-3 border-t border-[#E2E8F0] pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-[#0F172A]">
+                <div className="text-sm font-semibold text-ink">
                   {selectedDay.dayFull}, {selectedDay.dateLabel}
                   {selectedDay.isToday ? (
-                    <span className="ml-2 text-xs font-medium text-[#2563EB]">Today</span>
+                    <span className="ml-2 text-xs font-medium text-accent">Today</span>
                   ) : null}
                 </div>
-                <div className="mt-0.5 text-xs text-[#64748B]">
+                <div className="mt-0.5 text-xs text-ink-subtle">
                   {selectedDay.distanceMeters >= goalMeters
                     ? `Daily goal reached (${selectedGoalPct}%)`
                     : selectedDay.distanceMeters > 0
@@ -677,26 +677,26 @@ export function ActivityView({
 
               <div className="flex flex-wrap items-center gap-6 shrink-0">
                 <div>
-                  <div className="text-[11px] font-medium text-[#64748B]">Distance</div>
-                  <div className="font-mono text-sm font-semibold text-[#0F172A] tabular-nums">
+                  <div className="text-[11px] font-medium text-ink-subtle">Distance</div>
+                  <div className="font-mono text-sm font-semibold text-ink tabular-nums">
                     {metersToDisplay(selectedDay.distanceMeters, unit, 2)} {unit}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium text-[#64748B]">Steps</div>
-                  <div className="font-mono text-sm font-semibold text-[#0F172A] tabular-nums">
+                  <div className="text-[11px] font-medium text-ink-subtle">Steps</div>
+                  <div className="font-mono text-sm font-semibold text-ink tabular-nums">
                     {selectedDay.steps.toLocaleString()}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] font-medium text-[#64748B]">Goal Status</div>
+                  <div className="text-[11px] font-medium text-ink-subtle">Goal Status</div>
                   <div
                     className={`text-sm font-semibold tabular-nums ${
                       selectedDay.distanceMeters >= goalMeters
                         ? 'text-[#16A34A]'
                         : selectedDay.distanceMeters > 0
-                        ? 'text-[#0F172A]'
-                        : 'text-[#64748B]'
+                        ? 'text-ink'
+                        : 'text-ink-subtle'
                     }`}
                   >
                     {selectedDay.distanceMeters >= goalMeters
@@ -724,7 +724,7 @@ export function ActivityView({
                   onClick={() => setIsHistoryOpen(false)}
                   tabIndex={isHistoryOpen ? 0 : -1}
                   aria-label="Back to weekly activity"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] text-[#0F172A] transition-colors hover:bg-[#F1F5F9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-border-strong bg-surface-subtle text-ink transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
@@ -736,16 +736,16 @@ export function ActivityView({
                     disabled={isAtOldestMonth}
                     tabIndex={isHistoryOpen ? 0 : -1}
                     aria-label="Previous month"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] text-[#0F172A] transition-colors hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-strong bg-surface-subtle text-ink transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
 
                   <div className="min-w-[8.5rem] text-center">
-                    <h3 className="text-sm font-semibold text-[#0F172A] sm:text-base whitespace-nowrap">
+                    <h3 className="text-sm font-semibold text-ink sm:text-base whitespace-nowrap">
                       {MONTH_NAMES[historyMonth]} {historyYear}
                     </h3>
-                    <p className="text-[11px] text-[#64748B] tabular-nums whitespace-nowrap">
+                    <p className="text-[11px] text-ink-subtle tabular-nums whitespace-nowrap">
                       {monthSummary.totalSteps.toLocaleString()} steps · {monthSummary.activeDays}d
                     </p>
                   </div>
@@ -756,7 +756,7 @@ export function ActivityView({
                     disabled={isAtCurrentMonth}
                     tabIndex={isHistoryOpen ? 0 : -1}
                     aria-label="Next month"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] text-[#0F172A] transition-colors hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-border-strong bg-surface-subtle text-ink transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </button>
@@ -770,7 +770,7 @@ export function ActivityView({
                 {CALENDAR_WEEKDAYS.map((wd) => (
                   <div
                     key={wd}
-                    className="text-[11px] font-medium text-[#64748B]"
+                    className="text-[11px] font-medium text-ink-subtle"
                   >
                     {wd}
                   </div>
@@ -802,10 +802,10 @@ export function ActivityView({
                       onClick={() => setSelectedHistoryKey(cell.dateKey)}
                       aria-pressed={isSelected}
                       aria-label={`${cell.dayFull}, ${cell.dateLabel}: ${cell.steps.toLocaleString()} steps`}
-                      className={`group flex flex-col items-center justify-center rounded-xl py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2563EB] ${
+                      className={`group flex flex-col items-center justify-center rounded-xl py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
                         isSelected
-                          ? 'bg-[#EFF6FF]'
-                          : 'hover:bg-[#F8FAFC]'
+                          ? 'bg-accent-tonal'
+                          : 'hover:bg-surface-subtle'
                       } ${cell.isFuture ? 'opacity-40' : ''}`}
                     >
                       <div className="relative flex h-9 w-9 items-center justify-center sm:h-10 sm:w-10">
@@ -842,8 +842,8 @@ export function ActivityView({
                             cell.metGoal
                               ? 'font-bold text-[#16A34A]'
                               : cell.hasData
-                              ? 'font-semibold text-[#0F172A]'
-                              : 'font-normal text-[#94A3B8]'
+                              ? 'font-semibold text-ink'
+                              : 'font-normal text-ink-subtle'
                           }`}
                         >
                           {cell.hasData ? formatCompactSteps(cell.steps) : '–'}
@@ -853,8 +853,8 @@ export function ActivityView({
                       <span
                         className={`mt-1 text-[10px] leading-none tabular-nums ${
                           isSelected || cell.isToday
-                            ? 'font-bold text-[#2563EB]'
-                            : 'font-medium text-[#64748B]'
+                            ? 'font-bold text-accent'
+                            : 'font-medium text-ink-subtle'
                         }`}
                       >
                         {cell.dayNumber}
@@ -867,15 +867,15 @@ export function ActivityView({
 
             {/* Selected Calendar Day Details Footer */}
             {selectedHistoryCell && (
-              <div className="mt-4 flex flex-col gap-3 border-t border-[#E2E8F0] pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="mt-4 flex flex-col gap-3 border-t border-border pt-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#0F172A]">
+                  <div className="text-sm font-semibold text-ink">
                     {selectedHistoryCell.dayFull}, {selectedHistoryCell.dateLabel}
                     {selectedHistoryCell.isToday ? (
-                      <span className="ml-2 text-xs font-medium text-[#2563EB]">Today</span>
+                      <span className="ml-2 text-xs font-medium text-accent">Today</span>
                     ) : null}
                   </div>
-                  <div className="mt-0.5 text-xs text-[#64748B]">
+                  <div className="mt-0.5 text-xs text-ink-subtle">
                     {selectedHistoryCell.metGoal
                       ? `Daily goal reached (${selectedHistoryCell.goalPercent}%)`
                       : selectedHistoryCell.hasData
@@ -888,26 +888,26 @@ export function ActivityView({
 
                 <div className="flex flex-wrap items-center gap-6 shrink-0">
                   <div>
-                    <div className="text-[11px] font-medium text-[#64748B]">Steps</div>
-                    <div className="font-mono text-sm font-semibold text-[#0F172A] tabular-nums">
+                    <div className="text-[11px] font-medium text-ink-subtle">Steps</div>
+                    <div className="font-mono text-sm font-semibold text-ink tabular-nums">
                       {selectedHistoryCell.steps.toLocaleString()}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-medium text-[#64748B]">Distance</div>
-                    <div className="font-mono text-sm font-semibold text-[#0F172A] tabular-nums">
+                    <div className="text-[11px] font-medium text-ink-subtle">Distance</div>
+                    <div className="font-mono text-sm font-semibold text-ink tabular-nums">
                       {metersToDisplay(selectedHistoryCell.distanceMeters, unit, 2)} {unit}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-medium text-[#64748B]">Goal</div>
+                    <div className="text-[11px] font-medium text-ink-subtle">Goal</div>
                     <div
                       className={`text-sm font-semibold tabular-nums ${
                         selectedHistoryCell.metGoal
                           ? 'text-[#16A34A]'
                           : selectedHistoryCell.hasData
-                          ? 'text-[#0F172A]'
-                          : 'text-[#64748B]'
+                          ? 'text-ink'
+                          : 'text-ink-subtle'
                       }`}
                     >
                       {selectedHistoryCell.metGoal
@@ -925,8 +925,8 @@ export function ActivityView({
       </section>
 
       {/* 3. Combined Split Card: Heart Rate (Left) | SpO2 (Right) */}
-      <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white">
-        <div className="grid grid-cols-1 divide-y divide-[#E2E8F0] md:grid-cols-2 md:divide-x md:divide-y-0">
+      <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+        <div className="grid grid-cols-1 divide-y divide-border md:grid-cols-2 md:divide-x md:divide-y-0">
           {/* Left Side: Heart Rate */}
           <div className="flex flex-col justify-between p-6">
             <div>
@@ -934,9 +934,9 @@ export function ActivityView({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <HeartPulse className="h-4 w-4 text-[#DC2626]" />
-                    <h3 className="text-base font-semibold text-[#0F172A]">Heart Rate</h3>
+                    <h3 className="text-base font-semibold text-ink">Heart Rate</h3>
                   </div>
-                  <div className="mt-0.5 font-mono text-xs text-[#64748B] tabular-nums">
+                  <div className="mt-0.5 font-mono text-xs text-ink-subtle tabular-nums">
                     {activity.heartRateUpdatedAt
                       ? `Updated ${activity.heartRateUpdatedAt}`
                       : 'Waiting for sensor'}
@@ -965,10 +965,10 @@ export function ActivityView({
               </div>
 
               {isContinuousHeartRate && (
-                <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2">
+                <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-red-500/35 bg-red-500/12 px-3 py-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#DC2626]" />
-                    <span className="truncate text-xs font-semibold text-[#991B1B]">
+                    <span className="truncate text-xs font-semibold text-red-700 dark:text-red-300">
                       Continuous monitoring active · Reading {continuousHeartRateStep} of{' '}
                       {continuousHeartRateTotal}
                     </span>
@@ -976,7 +976,7 @@ export function ActivityView({
                   <button
                     type="button"
                     onClick={onStopContinuousHeartRate}
-                    className="shrink-0 rounded-md border border-[#FCA5A5] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEE2E2] focus-visible:outline-2 focus-visible:outline-[#DC2626]"
+                    className="shrink-0 rounded-md border border-red-500/35 bg-surface px-2.5 py-1 text-[11px] font-semibold text-red-700 dark:text-red-300 transition-colors hover:bg-red-500/15 focus-visible:outline-2 focus-visible:outline-[#DC2626]"
                   >
                     Stop
                   </button>
@@ -985,32 +985,32 @@ export function ActivityView({
 
               <div className="mt-5 flex items-baseline justify-between gap-4">
                 <div className="flex items-baseline gap-1.5">
-                  <span className="font-mono text-4xl font-semibold tracking-tight text-[#0F172A] tabular-nums">
+                  <span className="font-mono text-4xl font-semibold tracking-tight text-ink tabular-nums">
                     {activity.latestHeartRate !== null ? activity.latestHeartRate : '--'}
                   </span>
-                  <span className="text-sm font-medium text-[#64748B]">bpm</span>
+                  <span className="text-sm font-medium text-ink-subtle">bpm</span>
                 </div>
                 <span className={`text-xs font-semibold ${hrStatus.colorClass}`}>
                   {hrStatus.label}
                 </span>
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-[#F1F5F9] pt-3 text-xs text-[#64748B] tabular-nums">
+              <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-ink-subtle tabular-nums">
                 <span>
                   Min:{' '}
-                  <strong className="font-mono font-semibold text-[#0F172A]">
+                  <strong className="font-mono font-semibold text-ink">
                     {hrStats ? `${hrStats.min}` : '--'}
                   </strong>
                 </span>
                 <span>
                   Avg:{' '}
-                  <strong className="font-mono font-semibold text-[#0F172A]">
+                  <strong className="font-mono font-semibold text-ink">
                     {hrStats ? `${hrStats.avg}` : '--'}
                   </strong>
                 </span>
                 <span>
                   Max:{' '}
-                  <strong className="font-mono font-semibold text-[#0F172A]">
+                  <strong className="font-mono font-semibold text-ink">
                     {hrStats ? `${hrStats.max}` : '--'}
                   </strong>
                 </span>
@@ -1019,7 +1019,7 @@ export function ActivityView({
 
             {/* Recent Heart Rate Samples Bar Strip */}
             <div className="mt-5">
-              <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#64748B]">
+              <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-ink-subtle">
                 <span>Recent Readings</span>
                 <span className="font-mono tabular-nums">
                   {activity.heartRateSamples.length > 0
@@ -1027,7 +1027,7 @@ export function ActivityView({
                     : '0 samples'}
                 </span>
               </div>
-              <div className="grid h-14 grid-cols-12 items-end gap-1.5 rounded-xl bg-[#F8FAFC] p-2.5">
+              <div className="grid h-14 grid-cols-12 items-end gap-1.5 rounded-xl bg-surface-subtle p-2.5">
                 {Array.from({ length: 12 }).map((_, idx) => {
                   const offset = 12 - activity.heartRateSamples.length;
                   const sample = idx >= offset ? activity.heartRateSamples[idx - offset] : null;
@@ -1042,7 +1042,7 @@ export function ActivityView({
                       title={sample !== null ? `${sample} bpm` : 'No sample'}
                       className={`w-full rounded-sm transition-all ${
                         sample === null
-                          ? 'bg-[#E2E8F0]'
+                          ? 'bg-border'
                           : isLatest
                           ? 'bg-[#DC2626]'
                           : 'bg-[#FCA5A5]'
@@ -1062,9 +1062,9 @@ export function ActivityView({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <Droplets className="h-4 w-4 text-[#16A34A]" />
-                    <h3 className="text-base font-semibold text-[#0F172A]">SpO2</h3>
+                    <h3 className="text-base font-semibold text-ink">SpO2</h3>
                   </div>
-                  <div className="mt-0.5 font-mono text-xs text-[#64748B] tabular-nums">
+                  <div className="mt-0.5 font-mono text-xs text-ink-subtle tabular-nums">
                     {activity.spo2UpdatedAt
                       ? `Updated ${activity.spo2UpdatedAt}`
                       : 'Waiting for sensor'}
@@ -1086,29 +1086,29 @@ export function ActivityView({
                   <span className="font-mono text-4xl font-semibold tracking-tight text-[#16A34A] tabular-nums">
                     {activity.latestSpo2 !== null ? activity.latestSpo2 : '--'}
                   </span>
-                  <span className="text-sm font-medium text-[#64748B]">%</span>
+                  <span className="text-sm font-medium text-ink-subtle">%</span>
                 </div>
                 <span className={`text-xs font-semibold ${spo2Status.colorClass}`}>
                   {spo2Status.label}
                 </span>
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-[#F1F5F9] pt-3 text-xs text-[#64748B] tabular-nums">
+              <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-ink-subtle tabular-nums">
                 <span>
                   Min:{' '}
-                  <strong className="font-mono font-semibold text-[#0F172A]">
+                  <strong className="font-mono font-semibold text-ink">
                     {spo2Stats ? `${spo2Stats.min}%` : '--'}
                   </strong>
                 </span>
                 <span>
                   Avg:{' '}
-                  <strong className="font-mono font-semibold text-[#0F172A]">
+                  <strong className="font-mono font-semibold text-ink">
                     {spo2Stats ? `${spo2Stats.avg}%` : '--'}
                   </strong>
                 </span>
                 <span>
                   Max:{' '}
-                  <strong className="font-mono font-semibold text-[#0F172A]">
+                  <strong className="font-mono font-semibold text-ink">
                     {spo2Stats ? `${spo2Stats.max}%` : '--'}
                   </strong>
                 </span>
@@ -1117,7 +1117,7 @@ export function ActivityView({
 
             {/* Recent SpO2 Samples Bar Strip */}
             <div className="mt-5">
-              <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#64748B]">
+              <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-ink-subtle">
                 <span>Recent Readings</span>
                 <span className="font-mono tabular-nums">
                   {activity.spo2Samples.length > 0
@@ -1125,7 +1125,7 @@ export function ActivityView({
                     : '0 samples'}
                 </span>
               </div>
-              <div className="grid h-14 grid-cols-12 items-end gap-1.5 rounded-xl bg-[#F8FAFC] p-2.5">
+              <div className="grid h-14 grid-cols-12 items-end gap-1.5 rounded-xl bg-surface-subtle p-2.5">
                 {Array.from({ length: 12 }).map((_, idx) => {
                   const offset = 12 - activity.spo2Samples.length;
                   const sample = idx >= offset ? activity.spo2Samples[idx - offset] : null;
@@ -1140,7 +1140,7 @@ export function ActivityView({
                       title={sample !== null ? `${sample}% SpO2` : 'No sample'}
                       className={`w-full rounded-sm transition-all ${
                         sample === null
-                          ? 'bg-[#E2E8F0]'
+                          ? 'bg-border'
                           : isLatest
                           ? 'bg-[#16A34A]'
                           : 'bg-[#86EFAC]'
@@ -1156,14 +1156,14 @@ export function ActivityView({
       </section>
 
       {/* 4. Dedicated Blood Pressure Card (Blue) */}
-      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6">
+      <section className="rounded-2xl border border-border bg-surface p-6">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Gauge className="h-4 w-4 text-[#2563EB]" />
-              <h3 className="text-base font-semibold text-[#0F172A]">Blood Pressure</h3>
+              <Gauge className="h-4 w-4 text-accent" />
+              <h3 className="text-base font-semibold text-ink">Blood Pressure</h3>
             </div>
-            <div className="mt-0.5 font-mono text-xs text-[#64748B] tabular-nums">
+            <div className="mt-0.5 font-mono text-xs text-ink-subtle tabular-nums">
               {activity.bloodPressureUpdatedAt
                 ? `Updated ${activity.bloodPressureUpdatedAt}`
                 : 'Waiting for sensor'}
@@ -1173,7 +1173,7 @@ export function ActivityView({
             type="button"
             onClick={onMeasureBloodPressure}
             disabled={!isConnected || isMeasuringBloodPressure}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white transition-colors hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] whitespace-nowrap shrink-0"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-medium text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent whitespace-nowrap shrink-0"
           >
             <Gauge className={`h-3.5 w-3.5 ${isMeasuringBloodPressure ? 'animate-pulse' : ''}`} />
             <span>{isMeasuringBloodPressure ? 'Measuring...' : 'Measure'}</span>
@@ -1182,32 +1182,32 @@ export function ActivityView({
 
         <div className="mt-5 flex flex-wrap items-baseline justify-between gap-4">
           <div className="flex items-baseline gap-1.5">
-            <span className="font-mono text-4xl font-semibold tracking-tight text-[#2563EB] tabular-nums">
+            <span className="font-mono text-4xl font-semibold tracking-tight text-accent tabular-nums">
               {activity.latestSystolic !== null && activity.latestDiastolic !== null
                 ? `${activity.latestSystolic}/${activity.latestDiastolic}`
                 : '--/--'}
             </span>
-            <span className="text-sm font-medium text-[#64748B]">mmHg</span>
+            <span className="text-sm font-medium text-ink-subtle">mmHg</span>
           </div>
           <span className={`text-xs font-semibold ${bpStatus.colorClass}`}>{bpStatus.label}</span>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-[#F1F5F9] pt-3 text-xs text-[#64748B] tabular-nums">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-3 text-xs text-ink-subtle tabular-nums">
           <span>
             Average:{' '}
-            <strong className="font-mono font-semibold text-[#0F172A]">
+            <strong className="font-mono font-semibold text-ink">
               {bpStats ? `${bpStats.avgSys}/${bpStats.avgDia} mmHg` : '--/--'}
             </strong>
           </span>
           <span>
             Systolic Range:{' '}
-            <strong className="font-mono font-semibold text-[#0F172A]">
+            <strong className="font-mono font-semibold text-ink">
               {bpStats ? `${bpStats.minSys}–${bpStats.maxSys} mmHg` : '--'}
             </strong>
           </span>
           <span>
             Readings:{' '}
-            <strong className="font-mono font-semibold text-[#0F172A]">
+            <strong className="font-mono font-semibold text-ink">
               {activity.bloodPressureSamples.length}
             </strong>
           </span>
@@ -1215,7 +1215,7 @@ export function ActivityView({
 
         {/* Recent Blood Pressure Samples Bar Strip */}
         <div className="mt-5">
-          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#64748B]">
+          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-ink-subtle">
             <span>Recent Readings</span>
             <span className="font-mono tabular-nums">
               {activity.bloodPressureSamples.length > 0
@@ -1223,7 +1223,7 @@ export function ActivityView({
                 : '0 samples'}
             </span>
           </div>
-          <div className="grid h-14 grid-cols-12 items-end gap-1.5 rounded-xl bg-[#F8FAFC] p-2.5">
+          <div className="grid h-14 grid-cols-12 items-end gap-1.5 rounded-xl bg-surface-subtle p-2.5">
             {Array.from({ length: 12 }).map((_, idx) => {
               const offset = 12 - activity.bloodPressureSamples.length;
               const sample = idx >= offset ? activity.bloodPressureSamples[idx - offset] : null;
@@ -1242,10 +1242,10 @@ export function ActivityView({
                   }
                   className={`w-full rounded-sm transition-all ${
                     sample === null
-                      ? 'bg-[#E2E8F0]'
+                      ? 'bg-border'
                       : isLatest
-                      ? 'bg-[#2563EB]'
-                      : 'bg-[#93C5FD]'
+                      ? 'bg-accent'
+                      : 'bg-accent/45'
                   }`}
                   style={{ height: `${pct}%` }}
                 />

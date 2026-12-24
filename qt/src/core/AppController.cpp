@@ -2,6 +2,9 @@
 
 #if defined(FITLINK_PLATFORM_ANDROID)
 #include "notifications/AndroidNotificationBridge.h"
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <jni.h>
 #elif defined(FITLINK_PLATFORM_LINUX_DBUS)
 #include "notifications/LinuxDbusNotificationBridge.h"
 #else
@@ -15,19 +18,126 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTime>
+#include <QTimeZone>
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace fitlink {
 
+PacketLogModel::PacketLogModel(QObject *parent)
+    : QAbstractListModel(parent) {}
+
+int PacketLogModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : static_cast<int>(m_entries.size());
+}
+
+QVariant PacketLogModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_entries.size()) {
+        return {};
+    }
+    const Entry &e = m_entries.at(index.row());
+    switch (role) {
+    case TimestampRole: return e.timestamp;
+    case DirectionRole: return e.direction;
+    case ActionLabelRole: return e.actionLabel;
+    case ProtocolLabelRole: return e.protocolLabel;
+    case HexPreviewRole: return e.hexPreview;
+    case ChunkCountRole: return e.chunkCount;
+    case StatusRole: return e.status;
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> PacketLogModel::roleNames() const {
+    return {
+        { TimestampRole, "timestamp" },
+        { DirectionRole, "direction" },
+        { ActionLabelRole, "actionLabel" },
+        { ProtocolLabelRole, "protocolLabel" },
+        { HexPreviewRole, "hexPreview" },
+        { ChunkCountRole, "chunkCount" },
+        { StatusRole, "status" }
+    };
+}
+
+void PacketLogModel::prependEntry(Entry entry, int maxEntries) {
+    const int prevCount = static_cast<int>(m_entries.size());
+    beginInsertRows(QModelIndex(), 0, 0);
+    m_entries.prepend(std::move(entry));
+    endInsertRows();
+
+    if (m_entries.size() > maxEntries) {
+        const int firstOverflow = maxEntries;
+        const int lastOverflow = static_cast<int>(m_entries.size()) - 1;
+        beginRemoveRows(QModelIndex(), firstOverflow, lastOverflow);
+        m_entries.resize(maxEntries);
+        endRemoveRows();
+    }
+
+    if (static_cast<int>(m_entries.size()) != prevCount) {
+        emit countChanged();
+    }
+}
+
+void PacketLogModel::clear() {
+    if (m_entries.isEmpty()) {
+        return;
+    }
+    beginResetModel();
+    m_entries.clear();
+    endResetModel();
+    emit countChanged();
+}
+
+QVariantList PacketLogModel::recentEntries(int limit) const {
+    const int count = std::min<int>(limit, static_cast<int>(m_entries.size()));
+    QVariantList list;
+    list.reserve(count);
+    for (int i = 0; i < count; ++i) {
+        list.append(get(i));
+    }
+    return list;
+}
+
+QVariantMap PacketLogModel::get(int row) const {
+    if (row < 0 || row >= m_entries.size()) {
+        return {};
+    }
+    const Entry &e = m_entries.at(row);
+    return {
+        { QStringLiteral("timestamp"), e.timestamp },
+        { QStringLiteral("direction"), e.direction },
+        { QStringLiteral("actionLabel"), e.actionLabel },
+        { QStringLiteral("protocolLabel"), e.protocolLabel },
+        { QStringLiteral("hexPreview"), e.hexPreview },
+        { QStringLiteral("chunkCount"), e.chunkCount },
+        { QStringLiteral("status"), e.status }
+    };
+}
+
+QString PacketLogModel::toTsv() const {
+    QStringList lines;
+    lines.reserve(m_entries.size());
+    for (const Entry &e : m_entries) {
+        lines.append(QStringLiteral("%1\t%2\t%3\t%4\t%5")
+                         .arg(e.timestamp, e.direction, e.actionLabel, e.hexPreview)
+                         .arg(e.chunkCount));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
 AppController::AppController(QObject *parent)
     : QObject(parent)
-    , m_ble(new BleWatchManager(this)) {
+    , m_ble(new BleWatchManager(this))
+    , m_packetLogModel(this) {
 #if defined(FITLINK_PLATFORM_ANDROID)
     m_osBridge = new AndroidNotificationBridge(this);
 #elif defined(FITLINK_PLATFORM_LINUX_DBUS)
@@ -42,7 +152,9 @@ AppController::AppController(QObject *parent)
     connect(m_ble, &BleWatchManager::connectedDeviceChanged, this, &AppController::deviceChanged);
     connect(m_ble, &BleWatchManager::batteryLevelChanged, this, &AppController::batteryChanged);
     connect(m_ble, &BleWatchManager::deviceInfoChanged, this, &AppController::deviceInfoChanged);
+    connect(m_ble, &BleWatchManager::deviceInfoChanged, this, &AppController::maxNotificationBytesChanged);
     connect(m_ble, &BleWatchManager::protocolChanged, this, &AppController::protocolChanged);
+    connect(m_ble, &BleWatchManager::protocolChanged, this, &AppController::maxNotificationBytesChanged);
     connect(m_ble, &BleWatchManager::activityDataReceived, this, &AppController::onActivityDataReceived);
     connect(m_ble, &BleWatchManager::healthSyncFinished, this, &AppController::onHealthSyncFinished);
     connect(m_ble, &BleWatchManager::heartRateReceived, this, &AppController::onHeartRateReceived);
@@ -60,11 +172,35 @@ AppController::AppController(QObject *parent)
         emit toastMessage(msg, true);
     });
 
-    loadPersistedState();
+    m_saveStateTimer.setSingleShot(true);
+    m_saveStateTimer.setInterval(400);
+    connect(&m_saveStateTimer, &QTimer::timeout, this, &AppController::flushPersistedState);
 
-    m_schedulerTimer.setInterval(1000);
+    m_autoSyncTimer.setSingleShot(true);
+    m_autoSyncTimer.setInterval(450);
+    connect(&m_autoSyncTimer, &QTimer::timeout, this, [this]() {
+        if (isConnected() && m_autoSyncOnConnect) {
+            syncTimeNow();
+        }
+    });
+
+    m_schedulerTimer.setSingleShot(true);
     connect(&m_schedulerTimer, &QTimer::timeout, this, &AppController::onSchedulerTick);
-    m_schedulerTimer.start();
+
+    loadPersistedState();
+    rearmSchedulerTimer();
+    QTimer::singleShot(0, this, &AppController::refreshBleLocationState);
+
+    if (qGuiApp) {
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive) {
+                refreshBleLocationState();
+                onSchedulerTick();
+            } else {
+                flushPersistedState();
+            }
+        });
+    }
 
     m_hrMeasureTimer.setSingleShot(true);
     m_hrMeasureTimer.setInterval(kHrStartupTimeoutMs);
@@ -80,10 +216,10 @@ AppController::AppController(QObject *parent)
             m_hrContinuousStep = 0;
             m_hrTapTimestamps.clear();
             changed = true;
-            emit toastMessage(tr("Heart rate reading timed out â€” continuous monitoring stopped"), true);
+            emit toastMessage(tr("Heart rate reading timed out \u2014 continuous monitoring stopped"), true);
         }
         if (changed) {
-            emit activityChanged();
+            emit vitalsChanged();
         }
     });
 
@@ -97,7 +233,7 @@ AppController::AppController(QObject *parent)
         }
         if (m_hrContinuousStep < kContinuousHrReadings) {
             m_hrContinuousStep += 1;
-            emit activityChanged();
+            emit vitalsChanged();
             if (!startSingleHeartRateReading(true)) {
                 resetContinuousHeartRate(false);
             }
@@ -106,7 +242,7 @@ AppController::AppController(QObject *parent)
             m_isContinuousHeartRate = false;
             m_hrContinuousStep = 0;
             m_hrTapTimestamps.clear();
-            emit activityChanged();
+            emit vitalsChanged();
             emit toastMessage(
                 tr("Continuous heart rate monitoring complete (%1/%1)").arg(kContinuousHrReadings),
                 false
@@ -119,7 +255,7 @@ AppController::AppController(QObject *parent)
     connect(&m_spo2MeasureTimer, &QTimer::timeout, this, [this]() {
         if (m_isMeasuringSpo2) {
             m_isMeasuringSpo2 = false;
-            emit activityChanged();
+            emit vitalsChanged();
         }
     });
 
@@ -128,7 +264,7 @@ AppController::AppController(QObject *parent)
     connect(&m_bpMeasureTimer, &QTimer::timeout, this, [this]() {
         if (m_isMeasuringBloodPressure) {
             m_isMeasuringBloodPressure = false;
-            emit activityChanged();
+            emit vitalsChanged();
         }
     });
 
@@ -149,7 +285,7 @@ AppController::AppController(QObject *parent)
         }
         if (m_formatTestIndex >= NotificationFormatCount) {
             stopFormatTest();
-            emit toastMessage(tr("Finished testing all %1 formulas â€” pick the # shown on your watch").arg(NotificationFormatCount), false);
+            emit toastMessage(tr("Finished testing all %1 formulas \u2014 pick the # shown on your watch").arg(NotificationFormatCount), false);
             return;
         }
         const int step = m_formatTestIndex;
@@ -164,6 +300,10 @@ AppController::AppController(QObject *parent)
             step
         );
     });
+}
+
+AppController::~AppController() {
+    flushPersistedState();
 }
 
 int AppController::connectionState() const {
@@ -202,7 +342,7 @@ void AppController::setShowAllBleDevices(bool showAll) {
     emit scanOptionsChanged();
 }
 
-QVariantList AppController::discoveredDevices() const { return m_ble->discoveredDevices(); }
+QObject *AppController::discoveredDevices() const { return m_ble->discoveredDevicesModel(); }
 QString AppController::deviceName() const { return m_ble->deviceName(); }
 QString AppController::deviceAddress() const { return m_ble->deviceAddress(); }
 int AppController::batteryLevel() const { return m_ble->batteryLevel(); }
@@ -215,7 +355,7 @@ int AppController::protocolPreference() const {
 void AppController::setProtocolPreference(int pref) {
     const auto clamped = static_cast<ProtocolPreference>(std::clamp(pref, 0, 2));
     m_ble->setProtocolPreference(clamped);
-    savePersistedState();
+    saveSettingsState();
 }
 
 QString AppController::activeProtocolLabel() const {
@@ -230,24 +370,31 @@ QString AppController::detectedProtocolLabel() const {
 int AppController::mtuSize() const { return m_ble->mtuSize(); }
 
 void AppController::setMtuSize(int mtu) {
+    if (m_ble->mtuSize() == std::clamp(mtu, 20, 244)) {
+        return;
+    }
     m_ble->setMtuSize(mtu);
     emit protocolChanged();
-    savePersistedState();
+    scheduleSaveSettings();
 }
 
 int AppController::writeDelayMs() const { return m_ble->writeDelayMs(); }
 
 void AppController::setWriteDelayMs(int delayMs) {
+    if (m_ble->writeDelayMs() == std::clamp(delayMs, 20, 200)) {
+        return;
+    }
     m_ble->setWriteDelayMs(delayMs);
     emit protocolChanged();
-    savePersistedState();
+    scheduleSaveSettings();
 }
 
 void AppController::setUse24Hour(bool use24h) {
     if (m_use24Hour == use24h) return;
     m_use24Hour = use24h;
     emit timeSettingsChanged();
-    savePersistedState();
+    emit vitalsChanged();
+    saveSettingsState();
     if (isConnected()) {
         m_ble->sendTimeFormat(m_use24Hour);
         emit toastMessage(m_use24Hour ? tr("Watch set to 24-hour clock") : tr("Watch set to 12-hour clock"), false);
@@ -258,7 +405,7 @@ void AppController::setAutoSyncOnConnect(bool enabled) {
     if (m_autoSyncOnConnect == enabled) return;
     m_autoSyncOnConnect = enabled;
     emit timeSettingsChanged();
-    savePersistedState();
+    saveSettingsState();
 }
 
 QString AppController::lastSyncedTime() const {
@@ -274,12 +421,56 @@ bool AppController::osMirroringEnabled() const { return m_osBridge->isEnabled();
 
 void AppController::setOsMirroringEnabled(bool enabled) {
     m_osBridge->setEnabled(enabled);
-    savePersistedState();
+    saveSettingsState();
 }
 
 void AppController::recheckBluetoothAvailability() {
+    refreshBleLocationState();
     const bool ok = m_ble->checkBluetoothAvailability();
     emit toastMessage(m_ble->bluetoothStatusMessage(), !ok);
+}
+
+void AppController::refreshBleLocationState() {
+#if defined(FITLINK_PLATFORM_ANDROID)
+    QJniEnvironment env;
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid()) {
+        env.checkAndClearExceptions();
+        return;
+    }
+    const jboolean needed = QJniObject::callStaticMethod<jboolean>(
+        "org/fitlink/watch/FitLinkSystemHelper",
+        "isLegacyBleLocationRequired",
+        "(Landroid/content/Context;)Z",
+        context.object<jobject>()
+    );
+    if (env.checkAndClearExceptions()) {
+        return;
+    }
+    const bool required = (needed == JNI_TRUE);
+    if (m_legacyBleLocationRequired != required) {
+        m_legacyBleLocationRequired = required;
+        emit bluetoothAvailabilityChanged();
+    }
+#endif
+}
+
+void AppController::openLocationSettings() {
+#if defined(FITLINK_PLATFORM_ANDROID)
+    QJniEnvironment env;
+    QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid()) {
+        env.checkAndClearExceptions();
+        return;
+    }
+    QJniObject::callStaticMethod<void>(
+        "org/fitlink/watch/FitLinkSystemHelper",
+        "openLocationSettings",
+        "(Landroid/content/Context;)V",
+        context.object<jobject>()
+    );
+    env.checkAndClearExceptions();
+#endif
 }
 
 void AppController::startScan() { m_ble->startScan(); }
@@ -315,12 +506,30 @@ void AppController::syncTimeNow() {
 }
 
 void AppController::syncCustomTime(const QString &isoDateTime, int utcOffsetMinutes) {
-    const QDateTime dt = QDateTime::fromString(isoDateTime, Qt::ISODate);
+    const QString trimmed = isoDateTime.trimmed();
+    const int clampedOffsetMinutes = std::clamp(utcOffsetMinutes, -720, 840);
+    static const QRegularExpression explicitTzRe(
+        QStringLiteral(R"(T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$)"),
+        QRegularExpression::CaseInsensitiveOption
+    );
+
+    QDateTime dt;
+    if (explicitTzRe.match(trimmed).hasMatch()) {
+        dt = QDateTime::fromString(trimmed, Qt::ISODate);
+    } else {
+        // Interpret wall-clock date/time in the user's selected UTC offset rather than host OS timezone
+        const QDateTime naive = QDateTime::fromString(trimmed, Qt::ISODate);
+        if (naive.isValid()) {
+            dt = QDateTime(naive.date(), naive.time(), QTimeZone(clampedOffsetMinutes * 60));
+        }
+    }
+
     if (!dt.isValid()) {
         emit toastMessage(tr("Invalid custom date/time format"), true);
         return;
     }
-    if (m_ble->sendSyncTime(dt, utcOffsetMinutes)) {
+    if (m_ble->sendSyncTime(dt, clampedOffsetMinutes)) {
+        m_ble->sendTimeFormat(m_use24Hour);
         m_lastSyncedAt = dt;
         emit timeSettingsChanged();
         emit toastMessage(tr("Custom time pushed to watch"), false);
@@ -335,6 +544,12 @@ QStringList AppController::notificationFormatLabels() const {
     return FeeaCodec::notificationFormatLabels();
 }
 
+int AppController::maxNotificationBytes() const {
+    const auto active = FeeaCodec::resolveVersion(m_ble->detectedProtocol(), m_ble->protocolPreference());
+    const QString fw = m_ble->deviceInfo().value(QStringLiteral("firmware")).toString();
+    return FeeaCodec::maxNotificationTextBytes(active, fw);
+}
+
 void AppController::setNotificationFormat(int format) {
     const int clamped = std::clamp(format, 0, NotificationFormatCount - 1);
     const auto next = static_cast<NotificationFormat>(clamped);
@@ -343,7 +558,7 @@ void AppController::setNotificationFormat(int format) {
     }
     m_ble->setNotificationFormat(next);
     emit notificationFormatChanged();
-    savePersistedState();
+    saveSettingsState();
 }
 
 bool AppController::preferWriteNoResponse() const {
@@ -355,7 +570,7 @@ void AppController::setPreferWriteNoResponse(bool prefer) {
         return;
     }
     m_ble->setPreferWriteNoResponse(prefer);
-    savePersistedState();
+    saveSettingsState();
 }
 
 bool AppController::hasAlertNotificationService() const {
@@ -424,7 +639,7 @@ int AppController::utf8ByteLength(const QString &title, const QString &body) con
 }
 
 int AppController::estimatedChunkCount(const QString &title, const QString &body) const {
-    const int bytes = std::min(128, utf8ByteLength(title, body)) + 6; // header (5) + icon (1)
+    const int bytes = std::min(maxNotificationBytes(), utf8ByteLength(title, body)) + 6; // header (5) + icon (1)
     const int mtu = std::max(20, m_ble->mtuSize());
     return std::max(1, (bytes + mtu - 1) / mtu);
 }
@@ -440,7 +655,7 @@ void AppController::saveTemplate(int iconId, const QString &title, const QString
     tpl[QStringLiteral("body")] = body.trimmed();
     m_templates.prepend(tpl);
     emit templatesChanged();
-    savePersistedState();
+    scheduleSaveJsonState();
     emit toastMessage(tr("Saved notification template"), false);
 }
 
@@ -449,7 +664,7 @@ void AppController::deleteTemplate(const QString &templateId) {
         if (m_templates.at(i).toMap().value(QStringLiteral("id")).toString() == templateId) {
             m_templates.removeAt(i);
             emit templatesChanged();
-            savePersistedState();
+            scheduleSaveJsonState();
             return;
         }
     }
@@ -462,7 +677,7 @@ void AppController::toggleAppFilter(const QString &appId, bool enabled) {
             item[QStringLiteral("enabled")] = enabled;
             m_appFilters[i] = item;
             emit appFiltersChanged();
-            savePersistedState();
+            scheduleSaveJsonState();
             return;
         }
     }
@@ -510,7 +725,8 @@ void AppController::addScheduledAlert(int iconId,
 
     m_scheduledAlerts.prepend(alert);
     emit scheduledAlertsChanged();
-    savePersistedState();
+    rearmSchedulerTimer();
+    scheduleSaveJsonState();
     emit toastMessage(tr("Scheduled alert added"), false);
 }
 
@@ -528,7 +744,8 @@ void AppController::toggleScheduledAlert(const QString &alertId, bool enabled) {
             }
             m_scheduledAlerts[i] = alert;
             emit scheduledAlertsChanged();
-            savePersistedState();
+            rearmSchedulerTimer();
+            scheduleSaveJsonState();
             return;
         }
     }
@@ -539,7 +756,8 @@ void AppController::deleteScheduledAlert(const QString &alertId) {
         if (m_scheduledAlerts.at(i).toMap().value(QStringLiteral("id")).toString() == alertId) {
             m_scheduledAlerts.removeAt(i);
             emit scheduledAlertsChanged();
-            savePersistedState();
+            rearmSchedulerTimer();
+            scheduleSaveJsonState();
             return;
         }
     }
@@ -560,7 +778,7 @@ void AppController::fireScheduledAlertNow(const QString &alertId) {
 }
 
 void AppController::clearPacketLog() {
-    m_packetLog.clear();
+    m_packetLogModel.clear();
     emit packetLogChanged();
 }
 
@@ -571,7 +789,7 @@ void AppController::setDistanceUnit(const QString &unit) {
     }
     m_distanceUnit = normalized;
     emit activityChanged();
-    savePersistedState();
+    saveSettingsState();
 }
 
 void AppController::setDailyDistanceGoalMeters(int meters) {
@@ -581,7 +799,7 @@ void AppController::setDailyDistanceGoalMeters(int meters) {
     }
     m_dailyDistanceGoalMeters = clamped;
     emit activityChanged();
-    savePersistedState();
+    saveSettingsState();
 }
 
 int AppController::todaySteps() const {
@@ -602,6 +820,10 @@ int AppController::todayDistanceMeters() const {
 
 QVariantList AppController::weeklyActivity() const {
     const QDate today = QDate::currentDate();
+    if (m_weeklyCacheValid && m_cachedWeeklyDate == today) {
+        return m_cachedWeeklyActivity;
+    }
+
     const int daysSinceMonday = today.dayOfWeek() - 1; // Qt::Monday == 1
     const QDate monday = today.addDays(-daysSinceMonday);
 
@@ -609,6 +831,7 @@ QVariantList AppController::weeklyActivity() const {
     static const char *fullNames[7] = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
 
     QVariantList result;
+    result.reserve(7);
     for (int i = 0; i < 7; ++i) {
         const QDate day = monday.addDays(i);
         const QString key = day.toString(Qt::ISODate);
@@ -626,7 +849,11 @@ QVariantList AppController::weeklyActivity() const {
         row[QStringLiteral("distanceMeters")] = hasData ? stored.value(QStringLiteral("distanceMeters"), 0).toInt() : 0;
         result.append(row);
     }
-    return result;
+
+    m_cachedWeeklyActivity = result;
+    m_cachedWeeklyDate = today;
+    m_weeklyCacheValid = true;
+    return m_cachedWeeklyActivity;
 }
 
 QString AppController::heartRateUpdatedAt() const {
@@ -781,6 +1008,7 @@ void AppController::refreshActivity() {
     emit activityChanged();
     if (m_ble->requestHealthSync()) {
         m_lastActivitySyncedAt = QDateTime::currentDateTime();
+        emit vitalsChanged();
         emit toastMessage(tr("Syncing today and previous days from watch"), false);
         // Cancellable fallback safety timeout covering full multi-day opcode probing
         m_activitySyncTimeoutTimer.start();
@@ -819,7 +1047,7 @@ bool AppController::startSingleHeartRateReading(bool silentToast) {
         m_hrLoopDelayTimer.stop();
         m_isMeasuringHeartRate = true;
         m_hrMeasureTimer.start(kHrStartupTimeoutMs);
-        emit activityChanged();
+        emit vitalsChanged();
         if (!silentToast) {
             emit toastMessage(tr("Heart rate reading started on watch"), false);
         }
@@ -838,7 +1066,7 @@ void AppController::resetContinuousHeartRate(bool notifyUser) {
     m_isContinuousHeartRate = false;
     m_hrContinuousStep = 0;
     if (wasActive || wasMeasuring) {
-        emit activityChanged();
+        emit vitalsChanged();
         if (wasActive && notifyUser) {
             emit toastMessage(tr("Continuous heart rate monitoring stopped"), false);
         }
@@ -870,7 +1098,7 @@ void AppController::measureHeartRate() {
         m_hrTapTimestamps.clear();
         m_isContinuousHeartRate = true;
         m_hrContinuousStep = 1;
-        emit activityChanged();
+        emit vitalsChanged();
         emit toastMessage(tr("Continuous monitoring active (%1 readings)").arg(kContinuousHrReadings), false);
         if (!m_isMeasuringHeartRate) {
             if (!startSingleHeartRateReading(true)) {
@@ -896,7 +1124,7 @@ void AppController::measureSpo2() {
     if (m_ble->requestSpo2Reading()) {
         m_isMeasuringSpo2 = true;
         m_spo2MeasureTimer.start();
-        emit activityChanged();
+        emit vitalsChanged();
         emit toastMessage(tr("SpO2 reading started on watch"), false);
     }
 }
@@ -909,46 +1137,57 @@ void AppController::measureBloodPressure() {
     if (m_ble->requestBloodPressureReading()) {
         m_isMeasuringBloodPressure = true;
         m_bpMeasureTimer.start();
-        emit activityChanged();
+        emit vitalsChanged();
         emit toastMessage(tr("Blood pressure reading started on watch"), false);
     }
 }
 
 void AppController::onBleStateChanged(BleWatchManager::ConnectionState state) {
     emit connectionStateChanged();
-    if (state != BleWatchManager::ConnectionState::Connected) {
-        stopFormatTest();
-        bool changed = false;
-        if (m_isMeasuringHeartRate) {
-            m_hrMeasureTimer.stop();
-            m_isMeasuringHeartRate = false;
-            changed = true;
+    if (state == BleWatchManager::ConnectionState::Connected) {
+        if (m_autoSyncOnConnect) {
+            // Brief settle delay so post-connect 0x5A protocol detection completes before 0x31 time sync
+            m_autoSyncTimer.start();
         }
-        if (m_isContinuousHeartRate || m_hrLoopDelayTimer.isActive()) {
-            m_hrLoopDelayTimer.stop();
-            m_isContinuousHeartRate = false;
-            m_hrContinuousStep = 0;
-            m_hrTapTimestamps.clear();
-            changed = true;
-        }
-        if (m_isMeasuringSpo2) {
-            m_spo2MeasureTimer.stop();
-            m_isMeasuringSpo2 = false;
-            changed = true;
-        }
-        if (m_isMeasuringBloodPressure) {
-            m_bpMeasureTimer.stop();
-            m_isMeasuringBloodPressure = false;
-            changed = true;
-        }
-        if (m_isSyncingActivity || m_activitySyncTimeoutTimer.isActive()) {
-            m_activitySyncTimeoutTimer.stop();
-            m_isSyncingActivity = false;
-            changed = true;
-        }
-        if (changed) {
-            emit activityChanged();
-        }
+        return;
+    }
+
+    m_autoSyncTimer.stop();
+    stopFormatTest();
+    bool vitalsUpdated = false;
+    bool activityUpdated = false;
+    if (m_isMeasuringHeartRate) {
+        m_hrMeasureTimer.stop();
+        m_isMeasuringHeartRate = false;
+        vitalsUpdated = true;
+    }
+    if (m_isContinuousHeartRate || m_hrLoopDelayTimer.isActive()) {
+        m_hrLoopDelayTimer.stop();
+        m_isContinuousHeartRate = false;
+        m_hrContinuousStep = 0;
+        m_hrTapTimestamps.clear();
+        vitalsUpdated = true;
+    }
+    if (m_isMeasuringSpo2) {
+        m_spo2MeasureTimer.stop();
+        m_isMeasuringSpo2 = false;
+        vitalsUpdated = true;
+    }
+    if (m_isMeasuringBloodPressure) {
+        m_bpMeasureTimer.stop();
+        m_isMeasuringBloodPressure = false;
+        vitalsUpdated = true;
+    }
+    if (m_isSyncingActivity || m_activitySyncTimeoutTimer.isActive()) {
+        m_activitySyncTimeoutTimer.stop();
+        m_isSyncingActivity = false;
+        activityUpdated = true;
+    }
+    if (vitalsUpdated) {
+        emit vitalsChanged();
+    }
+    if (activityUpdated) {
+        emit activityChanged();
     }
 }
 
@@ -968,20 +1207,30 @@ void AppController::onActivityDataReceived(int dayOffset, int steps, int distanc
         return;
     }
 
-    QVariantMap entry;
-    entry[QStringLiteral("steps")] = (cleanSteps > 0) ? cleanSteps : prevSteps;
-    entry[QStringLiteral("distanceMeters")] = (cleanDist > 0) ? cleanDist : prevDist;
-    m_dailyActivityByDate[key] = entry;
+    const int nextSteps = (cleanSteps > 0) ? cleanSteps : prevSteps;
+    const int nextDist = (cleanDist > 0) ? cleanDist : prevDist;
     m_lastActivitySyncedAt = QDateTime::currentDateTime();
+    emit vitalsChanged();
+
+    if (hasExisting && nextSteps == prevSteps && nextDist == prevDist) {
+        scheduleSaveJsonState();
+        return;
+    }
+
+    QVariantMap entry;
+    entry[QStringLiteral("steps")] = nextSteps;
+    entry[QStringLiteral("distanceMeters")] = nextDist;
+    m_dailyActivityByDate[key] = entry;
+    invalidateWeeklyActivityCache();
     emit activityChanged();
-    savePersistedState();
+    scheduleSaveJsonState();
 }
 
 void AppController::onHeartRateReceived(int bpm) {
     if (bpm < 30 || bpm > 220) {
         return;
     }
-    // Stream has started arriving â€” cancel the initial startup-wait timeout
+    // Stream has started arriving - cancel the initial startup-wait timeout
     m_hrMeasureTimer.stop();
     m_latestHeartRate = bpm;
     m_heartRateUpdatedAt = QDateTime::currentDateTime();
@@ -999,8 +1248,8 @@ void AppController::onHeartRateReceived(int bpm) {
         m_isMeasuringHeartRate = false;
     }
 
-    emit activityChanged();
-    savePersistedState();
+    emit vitalsChanged();
+    scheduleSaveJsonState();
 }
 
 void AppController::onSpo2Received(int percent) {
@@ -1016,8 +1265,8 @@ void AppController::onSpo2Received(int percent) {
         m_spo2Samples.removeFirst();
     }
     m_lastActivitySyncedAt = m_spo2UpdatedAt;
-    emit activityChanged();
-    savePersistedState();
+    emit vitalsChanged();
+    scheduleSaveJsonState();
 }
 
 void AppController::onBloodPressureReceived(int systolic, int diastolic) {
@@ -1038,8 +1287,8 @@ void AppController::onBloodPressureReceived(int systolic, int diastolic) {
         m_bloodPressureSamples.removeFirst();
     }
     m_lastActivitySyncedAt = m_bloodPressureUpdatedAt;
-    emit activityChanged();
-    savePersistedState();
+    emit vitalsChanged();
+    scheduleSaveJsonState();
 }
 
 void AppController::onWatchActionReceived(int actionCode) {
@@ -1066,6 +1315,7 @@ void AppController::ensureCurrentWeekBuckets() {
             m_dailyActivityByDate.remove(k);
         }
     }
+    invalidateWeeklyActivityCache();
 }
 
 void AppController::onPacketLogged(const QString &direction,
@@ -1074,19 +1324,16 @@ void AppController::onPacketLogged(const QString &direction,
                                    const QString &hexPreview,
                                    int chunkCount,
                                    const QString &status) {
-    QVariantMap row;
-    row[QStringLiteral("timestamp")] = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
-    row[QStringLiteral("direction")] = direction;
-    row[QStringLiteral("actionLabel")] = actionLabel;
-    row[QStringLiteral("protocolLabel")] = protocolLabel;
-    row[QStringLiteral("hexPreview")] = hexPreview;
-    row[QStringLiteral("chunkCount")] = chunkCount;
-    row[QStringLiteral("status")] = status;
+    PacketLogModel::Entry entry;
+    entry.timestamp = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
+    entry.direction = direction;
+    entry.actionLabel = actionLabel;
+    entry.protocolLabel = protocolLabel;
+    entry.hexPreview = hexPreview;
+    entry.chunkCount = chunkCount;
+    entry.status = status;
 
-    m_packetLog.prepend(row);
-    while (m_packetLog.size() > 100) {
-        m_packetLog.removeLast();
-    }
+    m_packetLogModel.prependEntry(std::move(entry), 100);
     emit packetLogChanged();
 }
 
@@ -1094,17 +1341,24 @@ void AppController::onOsNotificationReceived(const QString &appId,
                                              const QString &appName,
                                              const QString &title,
                                              const QString &body) {
+    const QString cleanId = appId.trimmed();
+    const QString cleanName = appName.trimmed();
+    if (cleanId.isEmpty() && cleanName.isEmpty()) {
+        return;
+    }
+
     // Check if an explicit app filter rule exists; auto-register newly seen apps as enabled.
     bool allowed = true;
     bool known = false;
-    WatchAppIcon mappedIcon = FeeaCodec::mapAppNameToIcon(appId + QStringLiteral(" ") + appName);
+    WatchAppIcon mappedIcon = FeeaCodec::mapAppNameToIcon(cleanId + QStringLiteral(" ") + cleanName);
 
-    for (const auto &v : m_appFilters) {
+    // Pass 1: Exact match on appId or displayName
+    for (const auto &v : std::as_const(m_appFilters)) {
         const QVariantMap rule = v.toMap();
-        const QString ruleId = rule.value(QStringLiteral("appId")).toString();
-        if (ruleId.compare(appId, Qt::CaseInsensitive) == 0
-            || appId.contains(ruleId, Qt::CaseInsensitive)
-            || appName.contains(rule.value(QStringLiteral("displayName")).toString(), Qt::CaseInsensitive)) {
+        const QString ruleId = rule.value(QStringLiteral("appId")).toString().trimmed();
+        const QString ruleName = rule.value(QStringLiteral("displayName")).toString().trimmed();
+        if ((!ruleId.isEmpty() && !cleanId.isEmpty() && ruleId.compare(cleanId, Qt::CaseInsensitive) == 0)
+            || (!ruleName.isEmpty() && !cleanName.isEmpty() && ruleName.compare(cleanName, Qt::CaseInsensitive) == 0)) {
             known = true;
             allowed = rule.value(QStringLiteral("enabled")).toBool();
             mappedIcon = static_cast<WatchAppIcon>(rule.value(QStringLiteral("iconId")).toInt());
@@ -1112,20 +1366,64 @@ void AppController::onOsNotificationReceived(const QString &appId,
         }
     }
 
+    // Pass 2: Safe non-empty token/package substring match (minimum 3 characters to prevent wildcard collisions)
+    if (!known) {
+        for (const auto &v : std::as_const(m_appFilters)) {
+            const QVariantMap rule = v.toMap();
+            const QString ruleId = rule.value(QStringLiteral("appId")).toString().trimmed();
+            const QString ruleName = rule.value(QStringLiteral("displayName")).toString().trimmed();
+            const bool idMatch = (ruleId.size() >= 3 && !cleanId.isEmpty()
+                                  && cleanId.contains(ruleId, Qt::CaseInsensitive));
+            const bool nameMatch = (ruleName.size() >= 4 && !cleanName.isEmpty()
+                                    && cleanName.contains(ruleName, Qt::CaseInsensitive));
+            if (idMatch || nameMatch) {
+                known = true;
+                allowed = rule.value(QStringLiteral("enabled")).toBool();
+                mappedIcon = static_cast<WatchAppIcon>(rule.value(QStringLiteral("iconId")).toInt());
+                break;
+            }
+        }
+    }
+
     if (!known) {
         QVariantMap newRule;
-        newRule[QStringLiteral("appId")] = appId;
-        newRule[QStringLiteral("displayName")] = appName;
+        newRule[QStringLiteral("appId")] = cleanId.isEmpty() ? cleanName.toLower() : cleanId;
+        newRule[QStringLiteral("displayName")] = cleanName.isEmpty() ? cleanId : cleanName;
         newRule[QStringLiteral("iconId")] = static_cast<int>(mappedIcon);
         newRule[QStringLiteral("enabled")] = true;
         m_appFilters.append(newRule);
         emit appFiltersChanged();
-        savePersistedState();
+        scheduleSaveJsonState();
     }
 
     if (allowed && isConnected()) {
-        m_ble->sendNotification(mappedIcon, title.isEmpty() ? appName : title, body);
+        m_ble->sendNotification(mappedIcon, title.isEmpty() ? (cleanName.isEmpty() ? cleanId : cleanName) : title, body);
     }
+}
+
+void AppController::rearmSchedulerTimer() {
+    m_schedulerTimer.stop();
+    qint64 earliestMs = std::numeric_limits<qint64>::max();
+    for (const auto &v : std::as_const(m_scheduledAlerts)) {
+        const QVariantMap alert = v.toMap();
+        if (!alert.value(QStringLiteral("enabled")).toBool()) {
+            continue;
+        }
+        const qint64 nextRunMs = alert.value(QStringLiteral("nextRunMs")).toLongLong();
+        if (nextRunMs > 0 && nextRunMs < earliestMs) {
+            earliestMs = nextRunMs;
+        }
+    }
+    if (earliestMs == std::numeric_limits<qint64>::max()) {
+        return;
+    }
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    const int delayMs = static_cast<int>(std::clamp<qint64>(
+        earliestMs - nowMs,
+        0LL,
+        static_cast<qint64>(std::numeric_limits<int>::max())
+    ));
+    m_schedulerTimer.start(delayMs);
 }
 
 void AppController::onSchedulerTick() {
@@ -1156,9 +1454,10 @@ void AppController::onSchedulerTick() {
         }
     }
 
+    rearmSchedulerTimer();
     if (changed) {
         emit scheduledAlertsChanged();
-        savePersistedState();
+        scheduleSaveJsonState();
     }
 }
 
@@ -1241,7 +1540,7 @@ void AppController::loadPersistedState() {
     seedDefaultFiltersAndTemplates();
 }
 
-void AppController::savePersistedState() const {
+void AppController::saveSettingsState() const {
     QSettings settings;
     settings.setValue(QStringLiteral("time/use24Hour"), m_use24Hour);
     settings.setValue(QStringLiteral("time/autoSyncOnConnect"), m_autoSyncOnConnect);
@@ -1253,7 +1552,31 @@ void AppController::savePersistedState() const {
     settings.setValue(QStringLiteral("notifications/payloadFormat"), static_cast<int>(m_ble->notificationFormat()));
     settings.setValue(QStringLiteral("notifications/preferWriteNoResponse"), m_ble->preferWriteNoResponse());
     settings.setValue(QStringLiteral("notifications/osMirroringEnabled"), m_osBridge->isEnabled());
+}
 
+void AppController::scheduleSaveSettings() {
+    m_settingsDirty = true;
+    m_saveStateTimer.start();
+}
+
+void AppController::scheduleSaveJsonState() {
+    m_jsonDirty = true;
+    m_saveStateTimer.start();
+}
+
+void AppController::flushPersistedState() {
+    m_saveStateTimer.stop();
+    if (m_settingsDirty) {
+        m_settingsDirty = false;
+        saveSettingsState();
+    }
+    if (m_jsonDirty) {
+        m_jsonDirty = false;
+        writeJsonStateNow();
+    }
+}
+
+void AppController::writeJsonStateNow() const {
     QJsonObject root;
     root[QStringLiteral("appFilters")] = QJsonArray::fromVariantList(m_appFilters);
     root[QStringLiteral("templates")] = QJsonArray::fromVariantList(m_templates);
@@ -1271,9 +1594,11 @@ void AppController::savePersistedState() const {
     root[QStringLiteral("bloodPressureSamples")] = QJsonArray::fromVariantList(m_bloodPressureSamples);
     root[QStringLiteral("lastActivitySyncedAt")] = m_lastActivitySyncedAt.isValid() ? m_lastActivitySyncedAt.toString(Qt::ISODate) : QString();
 
-    QFile file(stateFilePath());
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Compact);
+    QSaveFile saveFile(stateFilePath());
+    if (saveFile.open(QIODevice::WriteOnly)) {
+        saveFile.write(payload);
+        saveFile.commit();
     }
 }
 

@@ -14,14 +14,25 @@ Canvas {
     height: size
     antialiasing: true
     renderStrategy: Canvas.Cooperative
+    renderTarget: Canvas.Image
 
-    onNameChanged: requestPaint()
-    onColorChanged: requestPaint()
-    onSizeChanged: requestPaint()
-    onStrokeWidthChanged: requestPaint()
-    onWidthChanged: requestPaint()
-    onHeightChanged: requestPaint()
-    onVisibleChanged: if (visible) requestPaint()
+    property bool paintDirty: true
+
+    function schedulePaint() {
+        if (visible && width > 0 && height > 0) {
+            paintDirty = false
+            requestPaint()
+        } else {
+            paintDirty = true
+        }
+    }
+
+    onNameChanged: schedulePaint()
+    onColorChanged: schedulePaint()
+    onStrokeWidthChanged: schedulePaint()
+    onWidthChanged: schedulePaint()
+    onHeightChanged: schedulePaint()
+    onVisibleChanged: if (visible && paintDirty) schedulePaint()
 
     onPaint: {
         var ctx = getContext("2d")

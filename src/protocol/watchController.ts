@@ -4,6 +4,7 @@ import {
   bytesToHex,
   chunkPacket,
   describeIncomingFrame,
+  detectProtocolFromIncomingFrame,
   detectProtocolFromManufacturer,
   expectedFrameLength,
   framePacket,
@@ -87,12 +88,15 @@ export class WebBleWatchSession {
   private device: WebBleDevice | null = null;
   private gatt: WebBleGattServer | null = null;
   private activityChar: WebBleCharacteristic | null = null;
+  private auxReadChar: WebBleCharacteristic | null = null;
   private dataOutChar: WebBleCharacteristic | null = null;
   private batteryChar: WebBleCharacteristic | null = null;
   private alertLevelChar: WebBleCharacteristic | null = null;
   private newAlertChar: WebBleCharacteristic | null = null;
   private rxBuffer: Uint8Array = new Uint8Array(0);
   private rxExpectedLen = 0;
+  private rxLastChunkMs = 0;
+  private gattOpChain: Promise<void> = Promise.resolve();
   private virtual = false;
   private virtualSyncCount = 0;
   private detectedHistoryStrategy: HistoryStepStrategy | null = null;
@@ -115,13 +119,19 @@ export class WebBleWatchSession {
   onBloodPressureReceived?: (systolic: number, diastolic: number) => void;
   onWatchActionReceived?: (actionCode: number) => void;
   onDeviceInfoReceived?: (patch: Partial<WatchDeviceInfo>) => void;
+  onProtocolDetected?: (version: 'v1' | 'v2') => void;
+
+  private enqueueGattOp<T>(op: () => Promise<T>): Promise<T> {
+    const run = this.gattOpChain.then(op, op);
+    this.gattOpChain = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
 
   get isVirtual(): boolean {
     return this.virtual;
-  }
-
-  get isConnected(): boolean {
-    return this.virtual || Boolean(this.gatt?.connected);
   }
 
   get hasAlertNotificationService(): boolean {
@@ -302,6 +312,7 @@ export class WebBleWatchSession {
         .join(' ');
 
       this.activityChar = chars.find((c) => c.uuid === GATT_UUIDS.CHAR_ACTIVITY) ?? null;
+      this.auxReadChar = chars.find((c) => c.uuid === GATT_UUIDS.CHAR_AUX_READ) ?? null;
       this.dataOutChar =
         chars.find((c) => c.uuid === GATT_UUIDS.CHAR_DATA_OUT) ??
         chars.find((c) => c.uuid === GATT_UUIDS.CHAR_DATA_OUT_ALT) ??
@@ -616,125 +627,121 @@ export class WebBleWatchSession {
       throw new Error('Watch is disconnected or 0xFEE2 write characteristic is unavailable.');
     }
 
-    const writeSingleChunk = async (data: Uint8Array): Promise<void> => {
-      if (!this.dataOutChar) {
-        throw new Error('0xFEE2 write characteristic is unavailable.');
+    return this.enqueueGattOp(async () => {
+      if (!this.gatt?.connected || !this.dataOutChar) {
+        throw new Error('Watch is disconnected or 0xFEE2 write characteristic is unavailable.');
       }
-      if (
-        preferWriteNoResponse &&
-        this.dataOutChar.properties.writeWithoutResponse &&
-        this.dataOutChar.writeValueWithoutResponse
-      ) {
-        try {
-          await this.dataOutChar.writeValueWithoutResponse(data);
-          return;
-        } catch (err) {
-          if (this.dataOutChar.properties.write && this.dataOutChar.writeValueWithResponse) {
-            await this.dataOutChar.writeValueWithResponse(data);
-            return;
-          }
-          throw err;
+
+      const writeSingleChunk = async (data: Uint8Array): Promise<void> => {
+        if (!this.dataOutChar) {
+          throw new Error('0xFEE2 write characteristic is unavailable.');
         }
-      }
-      // Prefer write-with-response when supported; fall back to write-without-response if rejected.
-      if (this.dataOutChar.properties.write && this.dataOutChar.writeValueWithResponse) {
-        try {
-          await this.dataOutChar.writeValueWithResponse(data);
-          return;
-        } catch (err) {
-          if (
-            this.dataOutChar.properties.writeWithoutResponse &&
-            this.dataOutChar.writeValueWithoutResponse
-          ) {
+        if (
+          preferWriteNoResponse &&
+          this.dataOutChar.properties.writeWithoutResponse &&
+          this.dataOutChar.writeValueWithoutResponse
+        ) {
+          try {
             await this.dataOutChar.writeValueWithoutResponse(data);
             return;
+          } catch (err) {
+            if (this.dataOutChar.properties.write && this.dataOutChar.writeValueWithResponse) {
+              await this.dataOutChar.writeValueWithResponse(data);
+              return;
+            }
+            throw err;
           }
-          throw err;
+        }
+        // Prefer write-with-response when supported; fall back to write-without-response if rejected.
+        if (this.dataOutChar.properties.write && this.dataOutChar.writeValueWithResponse) {
+          try {
+            await this.dataOutChar.writeValueWithResponse(data);
+            return;
+          } catch (err) {
+            if (
+              this.dataOutChar.properties.writeWithoutResponse &&
+              this.dataOutChar.writeValueWithoutResponse
+            ) {
+              await this.dataOutChar.writeValueWithoutResponse(data);
+              return;
+            }
+            throw err;
+          }
+        }
+        if (this.dataOutChar.properties.write && this.dataOutChar.writeValue) {
+          await this.dataOutChar.writeValue(data);
+        } else if (
+          this.dataOutChar.properties.writeWithoutResponse &&
+          this.dataOutChar.writeValueWithoutResponse
+        ) {
+          await this.dataOutChar.writeValueWithoutResponse(data);
+        } else if (this.dataOutChar.writeValue) {
+          await this.dataOutChar.writeValue(data);
+        }
+      };
+
+      // When the browser/OS negotiated a larger ATT MTU (e.g., 247B on Android/Linux/macOS),
+      // try sending frames <= 244B in a single write first (matching native BLE writes) and fall
+      // back cleanly to mtuSize chunking if the host rejects oversized writes.
+      if (chunks.length > 1 && packet.length <= 244) {
+        try {
+          await writeSingleChunk(packet);
+          return { chunks: 1 };
+        } catch {
+          // Fall back to chunked writes below
         }
       }
-      if (this.dataOutChar.properties.write && this.dataOutChar.writeValue) {
-        await this.dataOutChar.writeValue(data);
-      } else if (
-        this.dataOutChar.properties.writeWithoutResponse &&
-        this.dataOutChar.writeValueWithoutResponse
-      ) {
-        await this.dataOutChar.writeValueWithoutResponse(data);
-      } else if (this.dataOutChar.writeValue) {
-        await this.dataOutChar.writeValue(data);
-      }
-    };
 
-    const writeChunkWithRetry = async (data: Uint8Array): Promise<void> => {
-      try {
-        await writeSingleChunk(data);
-      } catch (err) {
-        if (!this.gatt?.connected) {
-          throw err;
+      const interChunkDelay = Math.min(writeDelayMs, 20);
+      for (let i = 0; i < chunks.length; i += 1) {
+        await writeSingleChunk(chunks[i]);
+        if (i < chunks.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, interChunkDelay));
         }
-        // Retry once after a short settle delay for transient Chrome/BlueZ GATT busy errors
-        await new Promise((resolve) => setTimeout(resolve, 220));
-        if (!this.gatt?.connected) {
-          throw err;
-        }
-        await writeSingleChunk(data);
       }
-    };
 
-    // When the browser/OS negotiated a larger ATT MTU (e.g., 247B on Android/Linux/macOS),
-    // try sending frames <= 244B in a single write first (matching native BLE writes) and fall
-    // back cleanly to mtuSize chunking if the host rejects oversized writes.
-    if (chunks.length > 1 && packet.length <= 244) {
-      try {
-        await writeChunkWithRetry(packet);
-        return { chunks: 1 };
-      } catch {
-        // Fall back to chunked writes below
-      }
-    }
-
-    const interChunkDelay = Math.min(writeDelayMs, 20);
-    for (let i = 0; i < chunks.length; i += 1) {
-      await writeChunkWithRetry(chunks[i]);
-      if (i < chunks.length - 1) {
-        await new Promise((resolve) => setTimeout(resolve, interChunkDelay));
-      }
-    }
-
-    return { chunks: chunks.length };
+      return { chunks: chunks.length };
+    });
   }
 
   async sendStandardNewAlert(payload: Uint8Array): Promise<boolean> {
     if (this.virtual || !this.newAlertChar || !this.gatt?.connected) return false;
-    try {
-      if (this.newAlertChar.properties.write && this.newAlertChar.writeValueWithResponse) {
-        await this.newAlertChar.writeValueWithResponse(payload);
-        return true;
+    return this.enqueueGattOp(async () => {
+      if (!this.newAlertChar || !this.gatt?.connected) return false;
+      try {
+        if (this.newAlertChar.properties.write && this.newAlertChar.writeValueWithResponse) {
+          await this.newAlertChar.writeValueWithResponse(payload);
+          return true;
+        }
+        if (
+          this.newAlertChar.properties.writeWithoutResponse &&
+          this.newAlertChar.writeValueWithoutResponse
+        ) {
+          await this.newAlertChar.writeValueWithoutResponse(payload);
+          return true;
+        }
+        if (this.newAlertChar.writeValue) {
+          await this.newAlertChar.writeValue(payload);
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
       }
-      if (
-        this.newAlertChar.properties.writeWithoutResponse &&
-        this.newAlertChar.writeValueWithoutResponse
-      ) {
-        await this.newAlertChar.writeValueWithoutResponse(payload);
-        return true;
-      }
-      if (this.newAlertChar.writeValue) {
-        await this.newAlertChar.writeValue(payload);
-        return true;
-      }
-      return false;
-    } catch {
-      return false;
-    }
+    });
   }
 
   async triggerImmediateAlert(): Promise<void> {
     if (this.virtual || !this.alertLevelChar) return;
-    const payload = new Uint8Array([0x02]);
-    if (this.alertLevelChar.writeValueWithoutResponse) {
-      await this.alertLevelChar.writeValueWithoutResponse(payload);
-    } else if (this.alertLevelChar.writeValue) {
-      await this.alertLevelChar.writeValue(payload);
-    }
+    return this.enqueueGattOp(async () => {
+      if (!this.alertLevelChar || !this.gatt?.connected) return;
+      const payload = new Uint8Array([0x02]);
+      if (this.alertLevelChar.writeValueWithoutResponse) {
+        await this.alertLevelChar.writeValueWithoutResponse(payload);
+      } else if (this.alertLevelChar.writeValue) {
+        await this.alertLevelChar.writeValue(payload);
+      }
+    });
   }
 
   async readDeviceInfoGatt(): Promise<WatchDeviceInfo> {
@@ -749,31 +756,49 @@ export class WebBleWatchSession {
     if (this.virtual || !this.gatt?.connected) {
       return deviceInfo;
     }
-    try {
-      const infoSvc = await this.gatt.getPrimaryService(GATT_UUIDS.SERVICE_DEVICE_INFO);
-      const readText = async (uuid: number): Promise<string> => {
-        try {
-          const ch = await infoSvc.getCharacteristic(uuid);
-          const dv = await ch.readValue();
-          return textDecoder.decode(dv).replace(/\0/g, '').trim() || '-';
-        } catch {
-          return '-';
-        }
-      };
-      deviceInfo.manufacturer = await readText(GATT_UUIDS.CHAR_MANUFACTURER_NAME);
-      deviceInfo.model = await readText(GATT_UUIDS.CHAR_MODEL_NUMBER);
-      deviceInfo.firmware = await readText(GATT_UUIDS.CHAR_FIRMWARE_REV);
-      deviceInfo.software = await readText(GATT_UUIDS.CHAR_SOFTWARE_REV);
-      deviceInfo.hardware = await readText(GATT_UUIDS.CHAR_HARDWARE_REV);
-      deviceInfo.serial = await readText(GATT_UUIDS.CHAR_SERIAL_NUMBER);
-      // Some 0xFEEA watches place firmware revision in 0x2A28 (Software Revision) when 0x2A26 is omitted
-      if (deviceInfo.firmware === '-' && deviceInfo.software !== '-') {
-        deviceInfo.firmware = deviceInfo.software;
+    return this.enqueueGattOp(async () => {
+      if (!this.gatt?.connected) {
+        return deviceInfo;
       }
-    } catch {
-      // Optional on some watches
-    }
-    return deviceInfo;
+      try {
+        const infoSvc = await this.gatt.getPrimaryService(GATT_UUIDS.SERVICE_DEVICE_INFO);
+        let availableChars: WebBleCharacteristic[] | null = null;
+        try {
+          availableChars = await infoSvc.getCharacteristics();
+        } catch {
+          availableChars = null;
+        }
+        const readText = async (uuid16: number): Promise<string> => {
+          try {
+            let ch: WebBleCharacteristic | undefined;
+            if (availableChars) {
+              const prefix = `0000${uuid16.toString(16).padStart(4, '0')}`;
+              ch = availableChars.find((c) => c.uuid.toLowerCase().startsWith(prefix));
+              if (!ch) return '-';
+            } else {
+              ch = await infoSvc.getCharacteristic(uuid16);
+            }
+            const dv = await ch.readValue();
+            return textDecoder.decode(dv).replace(/\0/g, '').trim() || '-';
+          } catch {
+            return '-';
+          }
+        };
+        deviceInfo.manufacturer = await readText(GATT_UUIDS.CHAR_MANUFACTURER_NAME);
+        deviceInfo.model = await readText(GATT_UUIDS.CHAR_MODEL_NUMBER);
+        deviceInfo.firmware = await readText(GATT_UUIDS.CHAR_FIRMWARE_REV);
+        deviceInfo.software = await readText(GATT_UUIDS.CHAR_SOFTWARE_REV);
+        deviceInfo.hardware = await readText(GATT_UUIDS.CHAR_HARDWARE_REV);
+        deviceInfo.serial = await readText(GATT_UUIDS.CHAR_SERIAL_NUMBER);
+        // Some 0xFEEA watches place firmware revision in 0x2A28 (Software Revision) when 0x2A26 is omitted
+        if (deviceInfo.firmware === '-' && deviceInfo.software !== '-') {
+          deviceInfo.firmware = deviceInfo.software;
+        }
+      } catch {
+        // Optional on some watches
+      }
+      return deviceInfo;
+    });
   }
 
   async readBattery(): Promise<number | null> {
@@ -781,8 +806,11 @@ export class WebBleWatchSession {
       return 84;
     }
     if (!this.batteryChar) return null;
-    const dv = await this.batteryChar.readValue();
-    return dv.getUint8(0);
+    return this.enqueueGattOp(async () => {
+      if (!this.batteryChar || !this.gatt?.connected) return null;
+      const dv = await this.batteryChar.readValue();
+      return dv.getUint8(0);
+    });
   }
 
   async readActivity(): Promise<boolean> {
@@ -807,19 +835,30 @@ export class WebBleWatchSession {
       this.dispatchParsedHealth(parseFee1Activity(raw));
       return true;
     }
-    let ok = false;
-    if (this.activityChar && this.activityChar.properties.read) {
-      try {
-        const dv = await this.activityChar.readValue();
-        const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
-        this.onDataReceived?.(bytesToHex(bytes), 'Activity Telemetry (0xFEE1)');
-        this.dispatchParsedHealth(parseFee1Activity(bytes));
-        ok = true;
-      } catch {
-        // Non-fatal
+    return this.enqueueGattOp(async () => {
+      let ok = false;
+      if (this.activityChar && this.activityChar.properties.read && this.gatt?.connected) {
+        try {
+          const dv = await this.activityChar.readValue();
+          const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+          this.onDataReceived?.(bytesToHex(bytes), 'Activity Telemetry (0xFEE1)');
+          this.dispatchParsedHealth(parseFee1Activity(bytes));
+          ok = true;
+        } catch {
+          // Non-fatal
+        }
       }
-    }
-    return ok;
+      if (this.auxReadChar && this.auxReadChar.properties.read && this.gatt?.connected) {
+        try {
+          const dv = await this.auxReadChar.readValue();
+          const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+          this.onDataReceived?.(bytesToHex(bytes), 'Activity Aux (0xFEE4)');
+        } catch {
+          // Optional read-only characteristic
+        }
+      }
+      return ok;
+    });
   }
 
   disconnect(): void {
@@ -831,31 +870,100 @@ export class WebBleWatchSession {
   }
 
   private handleIncomingFeeaChunk(chunk: Uint8Array): void {
-    const expLen = expectedFrameLength(chunk);
-    if (expLen > 0) {
-      this.rxBuffer = chunk;
-      this.rxExpectedLen = expLen;
-    } else if (this.rxBuffer.length > 0 && this.rxExpectedLen > 0) {
-      const merged = new Uint8Array(this.rxBuffer.length + chunk.length);
+    const nowMs = Date.now();
+    const bufferFresh = this.rxLastChunkMs > 0 && nowMs - this.rxLastChunkMs <= 1200;
+    const midFrameActive =
+      bufferFresh && this.rxExpectedLen > 0 && this.rxBuffer.length < this.rxExpectedLen;
+    const partialHeaderActive =
+      bufferFresh && this.rxBuffer.length > 0 && this.rxExpectedLen === 0 && this.rxBuffer.length < 4;
+
+    const isValidHeaderPrefix = (buf: Uint8Array): boolean => {
+      if (buf.length === 0 || buf[0] !== 0xfe) return false;
+      if (buf.length >= 2 && buf[1] !== 0xea) return false;
+      if (buf.length >= 3) {
+        const prefix = buf[2] & 0xf0;
+        if (prefix !== 0x10 && prefix !== 0x20) return false;
+      }
+      return true;
+    };
+
+    const appendToBuffer = (data: Uint8Array): void => {
+      const merged = new Uint8Array(this.rxBuffer.length + data.length);
       merged.set(this.rxBuffer, 0);
-      merged.set(chunk, this.rxBuffer.length);
+      merged.set(data, this.rxBuffer.length);
       this.rxBuffer = merged;
+      this.rxLastChunkMs = nowMs;
+    };
+
+    if (midFrameActive) {
+      appendToBuffer(chunk);
+    } else if (partialHeaderActive) {
+      appendToBuffer(chunk);
+      if (this.rxBuffer.length < 4) {
+        if (!isValidHeaderPrefix(this.rxBuffer)) {
+          this.rxBuffer = new Uint8Array(0);
+        }
+        return;
+      }
+      const resolvedLen = expectedFrameLength(this.rxBuffer);
+      if (resolvedLen > 0) {
+        this.rxExpectedLen = resolvedLen;
+      } else {
+        const raw = this.rxBuffer;
+        this.rxBuffer = new Uint8Array(0);
+        this.rxExpectedLen = 0;
+        this.onDataReceived?.(bytesToHex(raw), describeIncomingFrame(raw));
+        this.dispatchParsedHealth(parseFeeaHealthResponse(raw));
+        return;
+      }
     } else {
-      this.onDataReceived?.(bytesToHex(chunk), describeIncomingFrame(chunk));
-      this.dispatchParsedHealth(parseFeeaHealthResponse(chunk));
-      return;
+      const expLen = expectedFrameLength(chunk);
+      if (expLen > 0) {
+        this.rxBuffer = chunk;
+        this.rxExpectedLen = expLen;
+        this.rxLastChunkMs = nowMs;
+      } else if (chunk.length < 4 && isValidHeaderPrefix(chunk)) {
+        this.rxBuffer = chunk;
+        this.rxExpectedLen = 0;
+        this.rxLastChunkMs = nowMs;
+        return;
+      } else {
+        this.rxBuffer = new Uint8Array(0);
+        this.rxExpectedLen = 0;
+        this.onDataReceived?.(bytesToHex(chunk), describeIncomingFrame(chunk));
+        this.dispatchParsedHealth(parseFeeaHealthResponse(chunk));
+        return;
+      }
     }
 
     while (this.rxExpectedLen > 0 && this.rxBuffer.length >= this.rxExpectedLen) {
       const complete = this.rxBuffer.slice(0, this.rxExpectedLen);
       const remainder = this.rxBuffer.slice(this.rxExpectedLen);
-      const nextExpLen = expectedFrameLength(remainder);
-      if (nextExpLen > 0) {
-        this.rxBuffer = remainder;
-        this.rxExpectedLen = nextExpLen;
-      } else {
+      if (remainder.length === 0) {
         this.rxBuffer = new Uint8Array(0);
         this.rxExpectedLen = 0;
+      } else if (remainder.length < 4) {
+        if (isValidHeaderPrefix(remainder)) {
+          this.rxBuffer = remainder;
+          this.rxExpectedLen = 0;
+        } else {
+          this.rxBuffer = new Uint8Array(0);
+          this.rxExpectedLen = 0;
+        }
+      } else {
+        const nextExpLen = expectedFrameLength(remainder);
+        if (nextExpLen > 0) {
+          this.rxBuffer = remainder;
+          this.rxExpectedLen = nextExpLen;
+        } else {
+          this.rxBuffer = new Uint8Array(0);
+          this.rxExpectedLen = 0;
+        }
+      }
+
+      const detectedVer = detectProtocolFromIncomingFrame(complete);
+      if (detectedVer === 'v1' || detectedVer === 'v2') {
+        this.onProtocolDetected?.(detectedVer);
       }
 
       const frameHex = bytesToHex(complete);
@@ -990,11 +1098,13 @@ export class WebBleWatchSession {
     this.device = null;
     this.gatt = null;
     this.activityChar = null;
+    this.auxReadChar = null;
     this.dataOutChar = null;
     this.batteryChar = null;
     this.alertLevelChar = null;
     this.newAlertChar = null;
     this.rxBuffer = new Uint8Array(0);
     this.rxExpectedLen = 0;
+    this.rxLastChunkMs = 0;
   }
 }

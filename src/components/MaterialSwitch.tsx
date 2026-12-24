@@ -19,10 +19,10 @@ export function MaterialSwitch({
       aria-label={label}
       disabled={disabled}
       onClick={() => !disabled && onChange(!checked)}
-      className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${
         checked
-          ? 'border-[#2563EB] bg-[#2563EB]'
-          : 'border-[#CBD5E1] bg-[#E2E8F0]'
+          ? 'border-accent bg-accent'
+          : 'border-border-strong bg-surface-muted'
       }`}
     >
       <span

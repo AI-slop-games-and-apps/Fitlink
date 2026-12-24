@@ -147,10 +147,12 @@ Java_org_fitlink_watch_FitLinkNotificationService_nativeOnNotificationPosted(
     jstring jBody) {
     auto toQString = [env](jstring str) -> QString {
         if (!str) return QString();
-        const char *utf = env->GetStringUTFChars(str, nullptr);
-        if (!utf) return QString();
-        QString out = QString::fromUtf8(utf);
-        env->ReleaseStringUTFChars(str, utf);
+        const jsize len = env->GetStringLength(str);
+        if (len <= 0) return QString();
+        const jchar *chars = env->GetStringChars(str, nullptr);
+        if (!chars) return QString();
+        QString out = QString::fromUtf16(reinterpret_cast<const char16_t *>(chars), len);
+        env->ReleaseStringChars(str, chars);
         return out;
     };
 

@@ -14,7 +14,7 @@ Dialog {
     y: parent ? Math.max(themeManager.safeTopInset + 12, Math.round(themeManager.safeTopInset + (safeHeight - height) / 2)) : 0
     standardButtons: Dialog.Close
 
-    onOpened: themeManager.refreshPlatformState()
+    onOpened: appController.refreshBleLocationState()
     onClosed: appController.stopScan()
 
     ColumnLayout {
@@ -23,7 +23,7 @@ Dialog {
 
         // Android 9–11 (API 28–30) BLE scanning requires system Location Services to be enabled
         Rectangle {
-            visible: themeManager.legacyBleLocationRequired
+            visible: appController.legacyBleLocationRequired
             Layout.fillWidth: true
             implicitHeight: locBannerRow.implicitHeight + 16
             radius: 10
@@ -49,7 +49,7 @@ Dialog {
                     text: qsTr("Location")
                     variant: "subtle"
                     implicitHeight: 32
-                    onClicked: themeManager.openLocationSettings()
+                    onClicked: appController.openLocationSettings()
                 }
             }
         }
@@ -94,6 +94,7 @@ Dialog {
         }
 
         ListView {
+            id: scanListView
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -101,8 +102,10 @@ Dialog {
             model: appController.discoveredDevices
 
             delegate: Rectangle {
-                required property var modelData
-                width: ListView.view.width
+                required property string deviceId
+                required property string name
+                required property int rssi
+                width: ListView.view ? ListView.view.width : 0
                 height: 64
                 radius: 10
                 color: themeManager.surfaceSubtleColor
@@ -118,14 +121,14 @@ Dialog {
                         Layout.fillWidth: true
                         spacing: 2
                         Label {
-                            text: modelData.name
+                            text: name
                             font.weight: Font.DemiBold
                             color: themeManager.textPrimaryColor
                             elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
                         Label {
-                            text: qsTr("%1 · %2 dBm").arg(modelData.id).arg(modelData.rssi)
+                            text: qsTr("%1 · %2 dBm").arg(deviceId).arg(rssi)
                             font.pixelSize: 12
                             color: themeManager.textMutedColor
                         }
@@ -136,7 +139,7 @@ Dialog {
                         variant: "primary"
                         implicitHeight: 36
                         onClicked: {
-                            appController.connectToDevice(modelData.id)
+                            appController.connectToDevice(deviceId)
                             root.close()
                         }
                     }
@@ -147,7 +150,7 @@ Dialog {
                 anchors.centerIn: parent
                 width: parent.width - 32
                 wrapMode: Text.WordWrap
-                visible: appController.discoveredDevices.length === 0 && !appController.isScanning
+                visible: scanListView.count === 0 && !appController.isScanning
                 text: appController.bluetoothAvailable
                       ? qsTr("No compatible watches found yet.\nWake your watch screen and tap Rescan.")
                       : appController.bluetoothStatusMessage

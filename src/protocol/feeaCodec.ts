@@ -356,16 +356,19 @@ export function getNotificationMetrics(
   title: string,
   body: string,
   mtuSize: number,
-  _format: NotificationFormat = 'standard'
-): { utf8Bytes: number; truncatedBytes: number; chunks: number } {
+  _format: NotificationFormat = 'standard',
+  maxUtf8Bytes = 128
+): { utf8Bytes: number; truncatedBytes: number; maxBytes: number; chunks: number } {
   const formatted = formatNotificationText(title, body);
   const fullBytes = textEncoder.encode(formatted).length;
-  const capped = Math.min(128, fullBytes);
+  const safeMax = Math.max(16, Math.min(238, maxUtf8Bytes));
+  const capped = Math.min(safeMax, fullBytes);
   const frameSize = 6 + capped;
   const safeMtu = Math.max(20, mtuSize);
   return {
     utf8Bytes: fullBytes,
     truncatedBytes: capped,
+    maxBytes: safeMax,
     chunks: Math.max(1, Math.ceil(frameSize / safeMtu)),
   };
 }

@@ -1,27 +1,33 @@
 @import "tailwindcss";
 
-@theme {
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
   --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-canvas: #F5F7FA;
-  --color-surface: #FFFFFF;
-  --color-surface-subtle: #F8FAFC;
-  --color-border-hairline: #E2E8F0;
-  --color-ink: #0F172A;
-  --color-ink-muted: #475569;
-  --color-ink-subtle: #64748B;
-  --color-primary: #2563EB;
-  --color-primary-hover: #1D4ED8;
-  --color-primary-tonal: #EFF6FF;
+  --color-canvas: var(--fl-canvas);
+  --color-surface: var(--fl-surface);
+  --color-surface-subtle: var(--fl-surface-subtle);
+  --color-surface-muted: var(--fl-surface-muted);
+  --color-border: var(--fl-border);
+  --color-border-strong: var(--fl-border-strong);
+  --color-ink: var(--fl-ink);
+  --color-ink-muted: var(--fl-ink-muted);
+  --color-ink-subtle: var(--fl-ink-subtle);
+  --color-accent: var(--fl-accent);
+  --color-accent-hover: var(--fl-accent-hover);
+  --color-accent-tonal: var(--fl-accent-tonal);
+  --color-accent-border: var(--fl-accent-border);
 }
 
 :root {
   --fl-accent: #2563EB;
-  --fl-accent-hover: #1D4ED8;
-  --fl-accent-tonal: #EFF6FF;
-  --fl-accent-border: #BFDBFE;
+  --fl-surface-base: #FFFFFF;
+  --fl-accent-hover: color-mix(in srgb, var(--fl-accent) 86%, black);
+  --fl-accent-tonal: color-mix(in srgb, var(--fl-surface-base) 90%, var(--fl-accent) 10%);
+  --fl-accent-border: color-mix(in srgb, var(--fl-surface-base) 70%, var(--fl-accent) 30%);
   --fl-canvas: color-mix(in srgb, #F6F7F9 96%, var(--fl-accent) 4%);
   --fl-surface: color-mix(in srgb, #FFFFFF 97.5%, var(--fl-accent) 2.5%);
   --fl-surface-subtle: color-mix(in srgb, #F8F9FA 95.5%, var(--fl-accent) 4.5%);
@@ -33,8 +39,16 @@
   --fl-ink-subtle: #64748B;
 }
 
+html[data-accent="cobalt"] { --fl-accent: #2563EB; }
+html[data-accent="teal"]   { --fl-accent: #0F766E; }
+html[data-accent="sage"]   { --fl-accent: #15803D; }
+html[data-accent="indigo"] { --fl-accent: #4F46E5; }
+
 html[data-theme="dark"] {
   color-scheme: dark;
+  --fl-surface-base: #121722;
+  --fl-accent-tonal: color-mix(in srgb, var(--fl-surface-base) 78%, var(--fl-accent) 22%);
+  --fl-accent-border: color-mix(in srgb, var(--fl-surface-base) 55%, var(--fl-accent) 45%);
   --fl-canvas: color-mix(in srgb, #0B0F17 96%, var(--fl-accent) 4%);
   --fl-surface: color-mix(in srgb, #121722 95.5%, var(--fl-accent) 4.5%);
   --fl-surface-subtle: color-mix(in srgb, #181F2C 94%, var(--fl-accent) 6%);
@@ -62,96 +76,6 @@ html[data-theme="dark"] {
     font-family: var(--font-display);
     text-wrap: balance;
   }
-}
-
-/* Dynamic accent palette bindings across all existing views */
-.bg-\[\#2563EB\] {
-  background-color: var(--fl-accent) !important;
-}
-.hover\:bg-\[\#1D4ED8\]:hover {
-  background-color: var(--fl-accent-hover) !important;
-}
-.text-\[\#2563EB\] {
-  color: var(--fl-accent) !important;
-}
-.bg-\[\#EFF6FF\] {
-  background-color: var(--fl-accent-tonal) !important;
-}
-.border-\[\#2563EB\],
-.border-\[\#BFDBFE\] {
-  border-color: var(--fl-accent-border) !important;
-}
-.focus-visible\:outline-\[\#2563EB\]:focus-visible {
-  outline-color: var(--fl-accent) !important;
-}
-.focus\:border-\[\#2563EB\]:focus {
-  border-color: var(--fl-accent) !important;
-}
-.accent-\[\#2563EB\] {
-  accent-color: var(--fl-accent) !important;
-}
-
-/* Accent-tinted surface & border bindings across both Light and Dark themes */
-.bg-\[\#F5F7FA\] {
-  background-color: var(--fl-canvas) !important;
-}
-.bg-white {
-  background-color: var(--fl-surface) !important;
-}
-[role="switch"] > span.bg-white {
-  background-color: #FFFFFF !important;
-}
-.bg-\[\#F8FAFC\] {
-  background-color: var(--fl-surface-subtle) !important;
-}
-.bg-\[\#F1F5F9\] {
-  background-color: var(--fl-surface-muted) !important;
-}
-.hover\:bg-\[\#F8FAFC\]:hover {
-  background-color: var(--fl-surface-subtle) !important;
-}
-.hover\:bg-\[\#F1F5F9\]:hover,
-.hover\:bg-\[\#E2E8F0\]:hover {
-  background-color: var(--fl-surface-muted) !important;
-}
-.border-\[\#E2E8F0\],
-.divide-\[\#E2E8F0\] > :not(:last-child) {
-  border-color: var(--fl-border) !important;
-}
-.border-\[\#CBD5E1\] {
-  border-color: var(--fl-border-strong) !important;
-}
-
-/* Dark theme typography & input tokens across all existing views */
-html[data-theme="dark"] .text-\[\#0F172A\] {
-  color: var(--fl-ink) !important;
-}
-html[data-theme="dark"] .text-\[\#475569\] {
-  color: var(--fl-ink-muted) !important;
-}
-html[data-theme="dark"] .text-\[\#64748B\] {
-  color: var(--fl-ink-subtle) !important;
-}
-html[data-theme="dark"] .hover\:text-\[\#0F172A\]:hover {
-  color: var(--fl-ink) !important;
-}
-html[data-theme="dark"] input,
-html[data-theme="dark"] textarea,
-html[data-theme="dark"] select {
-  background-color: var(--fl-surface-subtle);
-  color: var(--fl-ink);
-  border-color: var(--fl-border-strong);
-}
-html[data-theme="dark"] .bg-\[\#FEF2F2\],
-html[data-theme="dark"] .bg-\[\#FEE2E2\] {
-  background-color: rgba(220, 38, 38, 0.16) !important;
-}
-html[data-theme="dark"] .bg-\[\#DCFCE7\],
-html[data-theme="dark"] .bg-\[\#F0FDF4\] {
-  background-color: rgba(22, 163, 74, 0.16) !important;
-}
-html[data-theme="dark"] .bg-\[\#FFFBEB\] {
-  background-color: rgba(217, 119, 6, 0.16) !important;
 }
 
 .tabular-nums {

@@ -383,18 +383,13 @@ ScrollView {
                         id: copyLogBtn
                         property bool copied: false
                         padding: 0
-                        enabled: appController.packetLog.length > 0
+                        enabled: appController.packetLogCount > 0
                         implicitWidth: 32
                         implicitHeight: 32
                         ToolTip.visible: hovered
                         ToolTip.text: copied ? qsTr("Copied") : qsTr("Copy packet log")
                         onClicked: {
-                            var lines = []
-                            for (var i = 0; i < appController.packetLog.length; ++i) {
-                                var e = appController.packetLog[i]
-                                lines.push(e.timestamp + "\t" + e.direction + "\t" + e.actionLabel + "\t" + e.hexPreview + "\t" + e.chunkCount)
-                            }
-                            clipboardHelper.text = lines.join("\n")
+                            clipboardHelper.text = appController.packetLog.toTsv()
                             clipboardHelper.selectAll()
                             clipboardHelper.copy()
                             copied = true
@@ -418,7 +413,7 @@ ScrollView {
                     AbstractButton {
                         id: clearLogBtn
                         padding: 0
-                        enabled: appController.packetLog.length > 0
+                        enabled: appController.packetLogCount > 0
                         implicitWidth: 32
                         implicitHeight: 32
                         ToolTip.visible: hovered
@@ -440,25 +435,59 @@ ScrollView {
                     }
                 }
 
-                Repeater {
+                Label {
+                    visible: appController.packetLogCount === 0
+                    text: qsTr("No BLE packets recorded yet.")
+                    font.pixelSize: 13
+                    color: themeManager.textMutedColor
+                    Layout.fillWidth: true
+                }
+
+                ListView {
+                    id: packetListView
+                    visible: appController.packetLogCount > 0
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(380, Math.max(46, contentHeight))
+                    clip: true
+                    spacing: 8
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: contentHeight > height
                     model: appController.packetLog
-                    delegate: ColumnLayout {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        spacing: 2
-                        RowLayout {
-                            Layout.fillWidth: true
-                            Label { text: modelData.timestamp + " · " + modelData.direction.toUpperCase(); font.pixelSize: 12; color: themeManager.accentColor }
-                            Label { text: modelData.actionLabel; font.pixelSize: 13; font.weight: Font.Medium; color: themeManager.textPrimaryColor; Layout.fillWidth: true }
-                            Label { text: qsTr("%1 chunk(s)").arg(modelData.chunkCount); font.pixelSize: 12; color: themeManager.textMutedColor }
-                        }
-                        Label {
-                            text: modelData.hexPreview
-                            font.pixelSize: 11
-                            font.family: "monospace"
-                            color: themeManager.textSecondaryColor
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
+
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
+                    }
+
+                    delegate: Item {
+                        required property string timestamp
+                        required property string direction
+                        required property string actionLabel
+                        required property string hexPreview
+                        required property int chunkCount
+
+                        width: ListView.view ? ListView.view.width : 0
+                        height: rowCol.implicitHeight
+
+                        ColumnLayout {
+                            id: rowCol
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            spacing: 2
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: timestamp + " · " + direction.toUpperCase(); font.pixelSize: 12; color: themeManager.accentColor }
+                                Label { text: actionLabel; font.pixelSize: 13; font.weight: Font.Medium; color: themeManager.textPrimaryColor; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Label { text: qsTr("%1 chunk(s)").arg(chunkCount); font.pixelSize: 12; color: themeManager.textMutedColor }
+                            }
+                            Label {
+                                text: hexPreview
+                                font.pixelSize: 11
+                                font.family: "monospace"
+                                color: themeManager.textSecondaryColor
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                            }
                         }
                     }
                 }

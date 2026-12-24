@@ -3,8 +3,10 @@
 #include <QBluetoothHostInfo>
 #include <QBluetoothLocalDevice>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QPair>
 #include <algorithm>
+#include <cstdlib>
 
 #if defined(FITLINK_PLATFORM_LINUX_DBUS)
 #include <QDBusConnection>
@@ -18,8 +20,82 @@
 
 namespace fitlink {
 
+DiscoveredDevicesModel::DiscoveredDevicesModel(QObject *parent)
+    : QAbstractListModel(parent) {}
+
+int DiscoveredDevicesModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : static_cast<int>(m_entries.size());
+}
+
+QVariant DiscoveredDevicesModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= m_entries.size()) {
+        return {};
+    }
+    const Entry &entry = m_entries.at(index.row());
+    switch (role) {
+    case DeviceIdRole: return entry.id;
+    case NameRole: return entry.name;
+    case RssiRole: return entry.rssi;
+    case HasFeeaUuidRole: return entry.hasFeeaUuid;
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> DiscoveredDevicesModel::roleNames() const {
+    return {
+        { DeviceIdRole, "deviceId" },
+        { NameRole, "name" },
+        { RssiRole, "rssi" },
+        { HasFeeaUuidRole, "hasFeeaUuid" }
+    };
+}
+
+void DiscoveredDevicesModel::clear() {
+    if (m_entries.isEmpty()) {
+        return;
+    }
+    beginResetModel();
+    m_entries.clear();
+    endResetModel();
+    emit countChanged();
+}
+
+void DiscoveredDevicesModel::upsertDevice(const QString &id, const QString &name, int rssi, bool hasFeeaUuid) {
+    for (int i = 0; i < m_entries.size(); ++i) {
+        Entry &existing = m_entries[i];
+        if (existing.id == id) {
+            QList<int> changedRoles;
+            if (existing.name != name && !name.isEmpty()) {
+                existing.name = name;
+                changedRoles.append(NameRole);
+            }
+            if (existing.hasFeeaUuid != hasFeeaUuid) {
+                existing.hasFeeaUuid = hasFeeaUuid;
+                changedRoles.append(HasFeeaUuidRole);
+            }
+            // Ignore sub-3 dBm RSSI advertisement jitter to avoid unnecessary UI repaints
+            if (std::abs(existing.rssi - rssi) >= 3 || (existing.rssi == 0 && rssi != 0)) {
+                existing.rssi = rssi;
+                changedRoles.append(RssiRole);
+            }
+            if (!changedRoles.isEmpty()) {
+                const QModelIndex idx = index(i, 0);
+                emit dataChanged(idx, idx, changedRoles);
+            }
+            return;
+        }
+    }
+
+    const int insertRow = static_cast<int>(m_entries.size());
+    beginInsertRows(QModelIndex(), insertRow, insertRow);
+    m_entries.append(Entry{id, name, rssi, hasFeeaUuid});
+    endInsertRows();
+    emit countChanged();
+}
+
 BleWatchManager::BleWatchManager(QObject *parent)
-    : QObject(parent) {
+    : QObject(parent)
+    , m_discoveredDevicesModel(this) {
     m_serviceDiscoveryTimer.setSingleShot(true);
     connect(&m_serviceDiscoveryTimer, &QTimer::timeout,
             this, &BleWatchManager::onServiceDiscoveryTimeout);
@@ -198,7 +274,7 @@ void BleWatchManager::beginScanInternal() {
     ensureDiscoveryAgent();
 
     m_discoveredDevices.clear();
-    m_discoveredDevicesVariant.clear();
+    m_discoveredDevicesModel.clear();
     emit discoveredDevicesChanged();
 
     if (m_discoveryAgent->isActive()) {
@@ -233,24 +309,17 @@ void BleWatchManager::onDeviceDiscovered(const QBluetoothDeviceInfo &info) {
     }
 
     const QString id = deviceIdentifier(info);
+    const QString displayName = name.isEmpty() ? tr("Unnamed BLE Device") : name;
     for (int i = 0; i < m_discoveredDevices.size(); ++i) {
         if (deviceIdentifier(m_discoveredDevices.at(i)) == id) {
             m_discoveredDevices[i] = info;
-            QVariantMap entry = m_discoveredDevicesVariant[i].toMap();
-            entry[QStringLiteral("rssi")] = info.rssi();
-            m_discoveredDevicesVariant[i] = entry;
-            emit discoveredDevicesChanged();
+            m_discoveredDevicesModel.upsertDevice(id, displayName, info.rssi(), hasFeeaService);
             return;
         }
     }
 
     m_discoveredDevices.append(info);
-    QVariantMap entry;
-    entry[QStringLiteral("id")] = id;
-    entry[QStringLiteral("name")] = name.isEmpty() ? tr("Unnamed BLE Device") : name;
-    entry[QStringLiteral("rssi")] = info.rssi();
-    entry[QStringLiteral("hasFeeaUuid")] = hasFeeaService;
-    m_discoveredDevicesVariant.append(entry);
+    m_discoveredDevicesModel.upsertDevice(id, displayName, info.rssi(), hasFeeaService);
     emit discoveredDevicesChanged();
 }
 
@@ -345,6 +414,7 @@ void BleWatchManager::cleanupConnection() {
 
     m_rxAssemblyBuffer.clear();
     m_rxExpectedLength = 0;
+    m_rxLastChunkMs = 0;
     m_discoveredServiceUuids.clear();
 
     m_historyStartTimer.stop();
@@ -379,6 +449,7 @@ void BleWatchManager::cleanupConnection() {
     deleteService(m_alertNotificationService);
 
     m_activityChar = QLowEnergyCharacteristic();
+    m_auxReadChar = QLowEnergyCharacteristic();
     m_dataOutChar = QLowEnergyCharacteristic();
     m_dataInChar = QLowEnergyCharacteristic();
     m_batteryChar = QLowEnergyCharacteristic();
@@ -760,6 +831,7 @@ bool BleWatchManager::populateFeeaCharacteristics(bool enqueueSetupOps) {
     }
 
     m_activityChar = m_feeaService->characteristic(GattUuids::CharActivity);
+    m_auxReadChar = m_feeaService->characteristic(GattUuids::CharAuxRead);
     m_dataOutChar = m_feeaService->characteristic(GattUuids::CharDataOut);
     if (!m_dataOutChar.isValid()) {
         m_dataOutChar = m_feeaService->characteristic(GattUuids::CharDataOutAlt);
@@ -1318,6 +1390,13 @@ void BleWatchManager::onCharacteristicRead(const QLowEnergyCharacteristic &chara
                           1,
                           QStringLiteral("ack"));
         handleParsedHealth(FeeaCodec::parseFee1Activity(value));
+    } else if (characteristic.uuid() == GattUuids::CharAuxRead) {
+        emit packetLogged(QStringLiteral("rx"),
+                          tr("Activity Aux (0xFEE4)"),
+                          FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref)),
+                          FeeaCodec::toHexString(value),
+                          1,
+                          QStringLiteral("ack"));
     } else {
         QByteArray cleaned = value;
         cleaned.replace('\0', QByteArray());
@@ -1401,31 +1480,104 @@ void BleWatchManager::onCharacteristicChanged(const QLowEnergyCharacteristic &ch
 
     const QString protoLabel = FeeaCodec::versionLabel(FeeaCodec::resolveVersion(m_detectedProtocol, m_protocolPref));
 
-    // Reassemble multi-chunk 0xFEEA frames (and handle multiple frames arriving in one notify)
-    const int expLen = FeeaCodec::expectedFrameLength(value);
-    if (expLen > 0) {
-        m_rxAssemblyBuffer = value;
-        m_rxExpectedLength = expLen;
-    } else if (!m_rxAssemblyBuffer.isEmpty() && m_rxExpectedLength > 0) {
+    // Reassemble multi-chunk 0xFEEA frames (and handle multiple or split-header frames across notifies)
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    const bool bufferFresh = (m_rxLastChunkMs > 0 && (nowMs - m_rxLastChunkMs) <= 1200);
+    const bool midFrameActive = bufferFresh
+        && m_rxExpectedLength > 0
+        && m_rxAssemblyBuffer.size() < m_rxExpectedLength;
+    const bool partialHeaderActive = bufferFresh
+        && !m_rxAssemblyBuffer.isEmpty()
+        && m_rxExpectedLength == 0
+        && m_rxAssemblyBuffer.size() < 4;
+
+    auto isValidHeaderPrefix = [](const QByteArray &buf) -> bool {
+        if (buf.isEmpty() || static_cast<uint8_t>(buf.at(0)) != FeeaCodec::HeaderByte0) {
+            return false;
+        }
+        if (buf.size() >= 2 && static_cast<uint8_t>(buf.at(1)) != FeeaCodec::HeaderByte1) {
+            return false;
+        }
+        if (buf.size() >= 3) {
+            const uint8_t prefix = static_cast<uint8_t>(buf.at(2)) & 0xF0;
+            if (prefix != FeeaCodec::V1Prefix && prefix != FeeaCodec::V2Prefix) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    if (midFrameActive) {
         m_rxAssemblyBuffer.append(value);
+        m_rxLastChunkMs = nowMs;
+    } else if (partialHeaderActive) {
+        m_rxAssemblyBuffer.append(value);
+        m_rxLastChunkMs = nowMs;
+        if (m_rxAssemblyBuffer.size() < 4) {
+            if (!isValidHeaderPrefix(m_rxAssemblyBuffer)) {
+                m_rxAssemblyBuffer.clear();
+            }
+            return;
+        }
+        const int resolvedLen = FeeaCodec::expectedFrameLength(m_rxAssemblyBuffer);
+        if (resolvedLen > 0) {
+            m_rxExpectedLength = resolvedLen;
+        } else {
+            const QByteArray raw = m_rxAssemblyBuffer;
+            m_rxAssemblyBuffer.clear();
+            m_rxExpectedLength = 0;
+            emit packetLogged(QStringLiteral("rx"),
+                              FeeaCodec::describeIncomingFrame(raw),
+                              protoLabel,
+                              FeeaCodec::toHexString(raw),
+                              1,
+                              QStringLiteral("ack"));
+            handleParsedHealth(FeeaCodec::parseFeeaHealthResponse(raw));
+            return;
+        }
     } else {
-        emit packetLogged(QStringLiteral("rx"),
-                          FeeaCodec::describeIncomingFrame(value),
-                          protoLabel,
-                          FeeaCodec::toHexString(value),
-                          1,
-                          QStringLiteral("ack"));
-        handleParsedHealth(FeeaCodec::parseFeeaHealthResponse(value));
-        return;
+        const int expLen = FeeaCodec::expectedFrameLength(value);
+        if (expLen > 0) {
+            m_rxAssemblyBuffer = value;
+            m_rxExpectedLength = expLen;
+            m_rxLastChunkMs = nowMs;
+        } else if (value.size() < 4 && isValidHeaderPrefix(value)) {
+            m_rxAssemblyBuffer = value;
+            m_rxExpectedLength = 0;
+            m_rxLastChunkMs = nowMs;
+            return;
+        } else {
+            m_rxAssemblyBuffer.clear();
+            m_rxExpectedLength = 0;
+            emit packetLogged(QStringLiteral("rx"),
+                              FeeaCodec::describeIncomingFrame(value),
+                              protoLabel,
+                              FeeaCodec::toHexString(value),
+                              1,
+                              QStringLiteral("ack"));
+            handleParsedHealth(FeeaCodec::parseFeeaHealthResponse(value));
+            return;
+        }
     }
 
     while (m_rxExpectedLength > 0 && m_rxAssemblyBuffer.size() >= m_rxExpectedLength) {
         const QByteArray completeFrame = m_rxAssemblyBuffer.left(m_rxExpectedLength);
         m_rxAssemblyBuffer.remove(0, m_rxExpectedLength);
-        m_rxExpectedLength = FeeaCodec::expectedFrameLength(m_rxAssemblyBuffer);
-        if (m_rxExpectedLength < 0) {
-            m_rxAssemblyBuffer.clear();
+        if (m_rxAssemblyBuffer.isEmpty()) {
             m_rxExpectedLength = 0;
+        } else if (m_rxAssemblyBuffer.size() < 4) {
+            if (isValidHeaderPrefix(m_rxAssemblyBuffer)) {
+                m_rxExpectedLength = 0;
+            } else {
+                m_rxAssemblyBuffer.clear();
+                m_rxExpectedLength = 0;
+            }
+        } else {
+            m_rxExpectedLength = FeeaCodec::expectedFrameLength(m_rxAssemblyBuffer);
+            if (m_rxExpectedLength < 0) {
+                m_rxAssemblyBuffer.clear();
+                m_rxExpectedLength = 0;
+            }
         }
 
         const QString frameHex = FeeaCodec::toHexString(completeFrame);
@@ -1563,8 +1715,9 @@ bool BleWatchManager::sendNotification(WatchAppIcon icon,
         : tr("Push Notification (0x41)");
     const bool sent = enqueuePacket(packet, label);
 
-    // Also push via standard BLE Alert Notification Service (0x1811 / 0x2A46) if the watch exposes it
-    if (sent && formatOverride <= 0 && m_alertNotificationService && m_newAlertChar.isValid()
+    // Also push via standard BLE Alert Notification Service (0x1811 / 0x2A46) on normal sends
+    // (skip during 0xFEEA formula test iterations so ANS does not mask which 0x41/0x64 formula worked)
+    if (sent && formatOverride < 0 && m_alertNotificationService && m_newAlertChar.isValid()
         && (m_newAlertChar.properties() & (QLowEnergyCharacteristic::Write | QLowEnergyCharacteristic::WriteNoResponse))) {
         const QByteArray ansPayload = FeeaCodec::encodeStandardNewAlert(icon, title, body);
         GattOp op;
@@ -1677,6 +1830,10 @@ bool BleWatchManager::requestHealthSync() {
     if (m_activityChar.isValid() && (m_activityChar.properties() & QLowEnergyCharacteristic::Read)) {
         enqueueReadChar(m_feeaService, m_activityChar, tr("Read Steps & Distance (0xFEE1)"));
         sentAny = true;
+    }
+    // 1b. Passively read 0xFEE4 if exposed as readable (logs auxiliary telemetry/sleep/history bytes)
+    if (m_auxReadChar.isValid() && (m_auxReadChar.properties() & QLowEnergyCharacteristic::Read)) {
+        enqueueReadChar(m_feeaService, m_auxReadChar, tr("Read Activity Aux (0xFEE4)"));
     }
 
     // 2. Query today's steps & distance via 0x81 (empty-payload get request).

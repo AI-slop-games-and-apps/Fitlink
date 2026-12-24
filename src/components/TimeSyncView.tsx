@@ -35,8 +35,33 @@ export function TimeSyncView({
   );
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(timer);
+    let timer: number | null = null;
+    const start = () => {
+      if (timer !== null) return;
+      setNow(new Date());
+      timer = window.setInterval(() => setNow(new Date()), 1000);
+    };
+    const stop = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        start();
+      }
+    };
+    if (!document.hidden) {
+      start();
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   const formattedClock = now.toLocaleTimeString([], {
@@ -55,23 +80,44 @@ export function TimeSyncView({
 
   const handleCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const match = customDateTime
+      .trim()
+      .match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/);
+    const offsetMinutes = utcOffsetHours * 60;
+    if (match) {
+      const [, y, mo, d, h, mi, s] = match;
+      const wallUtcMs = Date.UTC(
+        Number(y),
+        Number(mo) - 1,
+        Number(d),
+        Number(h),
+        Number(mi),
+        s ? Number(s) : 0
+      );
+      // Interpret the entered wall-clock date/time in the selected UTC offset rather than host TZ
+      const epochAtSelectedOffset = new Date(wallUtcMs - offsetMinutes * 60_000);
+      if (!Number.isNaN(epochAtSelectedOffset.getTime())) {
+        onSyncCustomTime(epochAtSelectedOffset, offsetMinutes);
+        return;
+      }
+    }
     const parsed = new Date(customDateTime);
     if (Number.isNaN(parsed.getTime())) return;
-    onSyncCustomTime(parsed, utcOffsetHours * 60);
+    onSyncCustomTime(parsed, offsetMinutes);
   };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6 lg:p-8">
       {/* Live Host Clock */}
-      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6">
-        <div className="text-xs font-medium text-[#64748B]">System Clock</div>
-        <div className="mt-2 font-mono text-4xl font-semibold tracking-tight text-[#0F172A] tabular-nums sm:text-5xl">
+      <section className="rounded-2xl border border-border bg-surface p-6">
+        <div className="text-xs font-medium text-ink-subtle">System Clock</div>
+        <div className="mt-2 font-mono text-4xl font-semibold tracking-tight text-ink tabular-nums sm:text-5xl">
           {formattedClock}
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#475569]">
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted">
           <span>{formattedDate}</span>
           <span aria-hidden="true">·</span>
-          <span className="font-mono text-xs text-[#64748B] tabular-nums">
+          <span className="font-mono text-xs text-ink-subtle tabular-nums">
             Last synced: {lastSyncedLabel}
           </span>
         </div>
@@ -81,13 +127,13 @@ export function TimeSyncView({
             type="button"
             disabled={!isConnected}
             onClick={onSyncTimeNow}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-sm font-medium text-white transition-colors hover:bg-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-medium text-white transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
           >
             <Clock className="h-4 w-4" />
             <span>Sync Time Now</span>
           </button>
           {!isConnected && (
-            <span className="text-xs text-[#64748B]">
+            <span className="text-xs text-ink-subtle">
               Connect a watch to transmit FEEA time packet (0x31).
             </span>
           )}
@@ -95,13 +141,13 @@ export function TimeSyncView({
       </section>
 
       {/* Clock Preferences */}
-      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6">
-        <h3 className="text-base font-semibold text-[#0F172A]">Clock Preferences</h3>
-        <div className="mt-4 divide-y divide-[#E2E8F0]">
+      <section className="rounded-2xl border border-border bg-surface p-6">
+        <h3 className="text-base font-semibold text-ink">Clock Preferences</h3>
+        <div className="mt-4 divide-y divide-border">
           <div className="flex items-center justify-between gap-4 py-4 first:pt-0">
             <div>
-              <div className="text-sm font-medium text-[#0F172A]">24-Hour Time Format</div>
-              <div className="text-xs text-[#64748B]">
+              <div className="text-sm font-medium text-ink">24-Hour Time Format</div>
+              <div className="text-xs text-ink-subtle">
                 Sends FEEA clock format command (0x27) immediately when connected.
               </div>
             </div>
@@ -114,8 +160,8 @@ export function TimeSyncView({
 
           <div className="flex items-center justify-between gap-4 py-4 last:pb-0">
             <div>
-              <div className="text-sm font-medium text-[#0F172A]">Auto-Sync on Connect</div>
-              <div className="text-xs text-[#64748B]">
+              <div className="text-sm font-medium text-ink">Auto-Sync on Connect</div>
+              <div className="text-xs text-ink-subtle">
                 Automatically synchronizes host date and time whenever the watch pairs.
               </div>
             </div>
@@ -129,17 +175,17 @@ export function TimeSyncView({
       </section>
 
       {/* Custom Time & Timezone Override */}
-      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6">
-        <h3 className="text-base font-semibold text-[#0F172A]">
+      <section className="rounded-2xl border border-border bg-surface p-6">
+        <h3 className="text-base font-semibold text-ink">
           Custom Time & Timezone Override
         </h3>
-        <p className="mt-1 text-xs text-[#64748B]">
+        <p className="mt-1 text-xs text-ink-subtle">
           Push an explicit timestamp and UTC offset to test travel zones or watch RTC drift.
         </p>
 
         <form onSubmit={handleCustomSubmit} className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="custom-dt" className="block text-xs font-medium text-[#475569]">
+            <label htmlFor="custom-dt" className="block text-xs font-medium text-ink-muted">
               Date & Time
             </label>
             <input
@@ -147,19 +193,19 @@ export function TimeSyncView({
               type="datetime-local"
               value={customDateTime}
               onChange={(e) => setCustomDateTime(e.target.value)}
-              className="mt-1.5 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 font-mono text-sm text-[#0F172A] tabular-nums focus:border-[#2563EB] focus:outline-none"
+              className="mt-1.5 h-10 w-full rounded-xl border border-border-strong bg-surface px-3 font-mono text-sm text-ink tabular-nums focus:border-accent focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="custom-tz" className="block text-xs font-medium text-[#475569]">
+            <label htmlFor="custom-tz" className="block text-xs font-medium text-ink-muted">
               UTC Offset (Hours)
             </label>
             <select
               id="custom-tz"
               value={utcOffsetHours}
               onChange={(e) => setUtcOffsetHours(Number(e.target.value))}
-              className="mt-1.5 h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 font-mono text-sm text-[#0F172A] tabular-nums focus:border-[#2563EB] focus:outline-none"
+              className="mt-1.5 h-10 w-full rounded-xl border border-border-strong bg-surface px-3 font-mono text-sm text-ink tabular-nums focus:border-accent focus:outline-none"
             >
               {Array.from({ length: 27 }, (_, idx) => idx - 12).map((offset) => (
                 <option key={offset} value={offset}>
@@ -173,7 +219,7 @@ export function TimeSyncView({
             <button
               type="submit"
               disabled={!isConnected}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#CBD5E1] bg-white px-4 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#2563EB] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-border-strong bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
             >
               <Send className="h-4 w-4" />
               <span>Push Custom Time</span>
